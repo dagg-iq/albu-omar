@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>هوية المَضيف</title>
+<style>
+@font-face{font-family:Sans;src:url(../assets/fonts/thmanyah/sans/woff2/thmanyahsans-Regular.woff2);font-weight:400}
+@font-face{font-family:Sans;src:url(../assets/fonts/thmanyah/sans/woff2/thmanyahsans-Medium.woff2);font-weight:500}
+@font-face{font-family:Sans;src:url(../assets/fonts/thmanyah/sans/woff2/thmanyahsans-Bold.woff2);font-weight:700}
+@font-face{font-family:Display;src:url(../assets/fonts/thmanyah/serif-display/woff2/thmanyahserifdisplay-Black.woff2);font-weight:900}
+@font-face{font-family:Display;src:url(../assets/fonts/thmanyah/serif-display/woff2/thmanyahserifdisplay-Bold.woff2);font-weight:700}
+@font-face{font-family:Serif;src:url(../assets/fonts/thmanyah/serif-text/woff2/thmanyahseriftext-Regular.woff2);font-weight:400}
+:root{--bg:#F6F3EC;--card:#fff;--ink:#141210;--ink2:#5E5A52;--ink3:#8C877C;--line:#E6E0D3;--accent:#0F4C3A;--soft:#E7F0EC;--gold:#8A6418;--goldB:#C9A24A;--gold2:#E9C46A}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:Sans,system-ui;line-height:1.7;padding:40px;max-width:1240px;margin:auto}
+h2{font-family:Display;font-weight:700;font-size:28px;margin:48px 0 16px;line-height:1.6;padding-bottom:4px}
+.lbl{font-size:13px;color:var(--ink2)}
+.hero{background:var(--accent);border-radius:36px;color:#fff;display:flex;align-items:center;gap:40px;padding:48px 56px;position:relative;overflow:hidden}
+.hero .name{font-family:Display;font-weight:900;font-size:88px;line-height:1.5;padding-bottom:10px}
+.hero .tag{font-size:22px;color:var(--gold2)}
+.hero .meaning{font-size:15px;color:#cfe3da;max-width:560px;margin-top:10px}
+.hero .bgmark{position:absolute;left:-60px;bottom:-90px;opacity:.07;width:420px}
+.grid{display:grid;gap:16px}
+.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:1fr 1fr}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px}
+.sw{border-radius:18px;height:88px;display:flex;align-items:flex-end;padding:10px 14px;font-weight:700;font-size:14px}
+.chip{display:inline-flex;align-items:center;height:30px;padding:0 14px;border-radius:15px;font-weight:700;font-size:13px;margin-left:6px}
+.phones{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+.phone{width:330px;border-radius:44px;background:#000;padding:10px;box-shadow:0 2px 0 #0001}
+.scr{border-radius:36px;overflow:hidden;height:690px;background:var(--bg);position:relative;font-size:14px}
+.dark .scr{--bg:#0E0E0C;--card:#181816;--ink:#F3F0E8;--ink2:#A7A196;--line:#2A2925;--soft:#13261F;--accent:#5FC9A0;color:var(--ink)}
+.sb{height:34px}
+.pad{padding:0 18px}
+.t-hello{font-size:13px;color:var(--ink2)}.t-name{font-family:Display;font-weight:700;font-size:24px;line-height:1.6;padding-bottom:4px}
+.due{background:#0F4C3A;color:#fff;border-radius:26px;padding:18px 20px;margin-top:12px;position:relative;overflow:hidden}
+.due .amt{font-family:Display;font-weight:900;font-size:40px;line-height:1.5;padding-bottom:6px}
+.due .sub{color:var(--gold2);font-size:13px}
+.btn{display:flex;align-items:center;justify-content:center;height:46px;border-radius:15px;font-weight:700}
+.btn.p{background:#fff;color:#0F4C3A;margin-top:12px}
+.sec{font-weight:700;font-size:15px;margin:18px 0 8px}
+.ev{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:10px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.ic{width:40px;height:40px;border-radius:13px;background:var(--soft);display:flex;align-items:center;justify-content:center;flex:none}
+.tabs{position:absolute;bottom:0;left:0;right:0;height:70px;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:var(--ink3)}
+.tabs b{display:block;width:22px;height:22px;border-radius:7px;border:2px solid currentColor;margin:0 auto 3px}
+.tabs .on{color:var(--accent)}
+.av{width:40px;height:40px;border-radius:50%;background:#d9cfbb;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;color:#5E5A52}
+.dev{border-radius:26px;overflow:hidden;border:1px solid var(--line);background:var(--card);max-width:420px}
+.dev .top{background:linear-gradient(135deg,#0F4C3A,#0B3A2C);padding:22px 22px 40px;color:#fff;display:flex;align-items:center;gap:14px;position:relative}
+.dev .top:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 15% 20%,#E9C46A33,transparent 45%)}
+.dev .nm{font-family:Display;font-weight:900;font-size:26px;line-height:1.5}
+.dev .badge{margin:-20px 14px 0;position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;font-weight:700;font-size:13px;display:flex;gap:8px;align-items:center}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:14px}
+.lk{height:46px;border-radius:14px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;font-size:14px}
+.lk span{width:28px;height:28px;border-radius:9px;display:inline-block}
+.typo div{border-bottom:1px solid var(--line);padding:14px 0}
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <svg width="170" height="170" viewBox="0 0 120 120"><path d="M20 106V66Q20 28 60 12Q100 28 100 66V106" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/><path d="M40 106V72Q40 46 60 36Q80 46 80 72V106" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/><circle cx="60" cy="86" r="9" fill="#E9C46A"/></svg>
+  <div>
+    <div class="name">المَضيف</div>
+    <div class="tag">البو عمر — يدٌ واحدة.</div>
+    <div class="meaning">المضيف بيت العشيرة: فيه تُقام الفواتح، وتُحسم الديات، ويجتمع الكبير والصغير. التطبيق هو المضيف في جيب كل فرد: يعرف ما عليه، ويسمع الخبر أول بأول، ويتواصل مع أهله.</div>
+  </div>
+  <svg class="bgmark" viewBox="0 0 120 120"><path d="M20 106V66Q20 28 60 12Q100 28 100 66V106" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/><path d="M40 106V72Q40 46 60 36Q80 46 80 72V106" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/></svg>
+</div>
+
+<h2>الشعار ومعناه</h2>
+<div class="grid g3">
+  <div class="card"><b>القوس الخارجي</b><div class="lbl">العشيرة كلها، تحتضن الجميع — مأخوذ من قوس بوابة المضيف التقليدي.</div></div>
+  <div class="card"><b>القوس الداخلي</b><div class="lbl">الأسرة والفخذ داخل العشيرة: كل فرع له مكانه ضمن البيت الواحد.</div></div>
+  <div class="card"><b>النقطة الذهبية</b><div class="lbl">نار المضيف الموقدة: الباب المفتوح، والكرم، والكلمة الواحدة.</div></div>
+</div>
+<div class="grid g4" style="margin-top:16px">
+  <div class="card" style="background:#0F4C3A;display:flex;justify-content:center"><img src="logo-mark-white.svg" width="110"></div>
+  <div class="card" style="display:flex;justify-content:center"><img src="logo-mark.svg" width="110"></div>
+  <div class="card" style="background:#141210;display:flex;justify-content:center"><img src="logo-mark-white.svg" width="110"></div>
+  <div class="card" style="display:flex;justify-content:center;align-items:center;gap:14px"><img src="app-icon.svg" width="96" style="border-radius:24px"><img src="app-icon.svg" width="60" style="border-radius:16px"><img src="app-icon.svg" width="36" style="border-radius:10px"></div>
+</div>
+
+<h2>الألوان</h2>
+<div class="grid g4">
+  <div><div class="sw" style="background:#0F4C3A;color:#fff">أخضر المضيف</div><div class="lbl">#0F4C3A · اللون المميز الوحيد</div></div>
+  <div><div class="sw" style="background:#C9A24A;color:#141210">ذهب النار</div><div class="lbl">#C9A24A · للشعار والزخرفة فقط</div></div>
+  <div><div class="sw" style="background:#F6F3EC;color:#141210;border:1px solid var(--line)">ورق</div><div class="lbl">#F6F3EC · الخلفية</div></div>
+  <div><div class="sw" style="background:#141210;color:#F3F0E8">حبر</div><div class="lbl">#141210 · النص</div></div>
+</div>
+<div class="card" style="margin-top:16px">
+  <span class="lbl" style="margin-left:12px">حالات الدفع:</span>
+  <span class="chip" style="background:#E3F2EA;color:#1E6B47">واصل</span>
+  <span class="chip" style="background:#FBEFDF;color:#8A4700">دفع جزءاً</span>
+  <span class="chip" style="background:#FBE6E4;color:#A82620">لم يدفع</span>
+  <span class="chip" style="background:#EFEDE6;color:#5E5A52">معفى</span>
+  <span class="lbl" style="margin-right:12px">كل الألوان مفحوصة: تباين ≥ ٤٫٥ (WCAG AA) — اختبار آلي في الكود.</span>
+</div>
+
+<h2>الخطوط (ثمانية)</h2>
+<div class="card typo">
+  <div><span style="font-family:Display;font-weight:900;font-size:40px;line-height:1.6">٢٥٬٠٠٠ د.ع</span> <span class="lbl">Serif Display — العناوين والمبالغ الكبيرة</span></div>
+  <div><span style="font-weight:700;font-size:20px">عزاء المرحوم الحاج صالح خليل</span> <span class="lbl">Sans Bold — عناوين البطاقات</span></div>
+  <div><span style="font-size:16px">يقع على كل فرد بالغ مبلغ عشرة آلاف دينار، ويُسلَّم لمسؤول الأسرة.</span> <span class="lbl">Sans Regular — نص الواجهة</span></div>
+  <div style="border:0"><span style="font-family:Serif;font-size:17px">بسم الله الرحمن الرحيم — إعلان من شيخ العشيرة إلى أبناء البو عمر كافة…</span> <span class="lbl">Serif Text — الإعلانات الطويلة</span></div>
+</div>
+
+<h2>شاشات أولى (تصوّر)</h2>
+<div class="phones">
+  <div class="phone"><div class="scr"><div class="sb"></div><div class="pad">
+    <div class="row"><div style="flex:1"><div class="t-hello">مساء الخير</div><div class="t-name">قاسم حازم احمد</div></div><div class="av">ق</div></div>
+    <div class="due"><div class="sub">المستحق عليك الآن</div><div class="amt">١٥٬٠٠٠ د.ع</div><div style="font-size:13px;color:#cfe3da">مناسبتان · آخر موعد الخميس ١٠ كانون الأول</div><div class="btn p">التفاصيل وطريقة الدفع</div></div>
+    <div class="sec">المناسبات الجارية</div>
+    <div class="ev"><div class="row"><div class="ic">◐</div><div style="flex:1"><b>فاتحة المرحوم …</b><div class="lbl">على كل فرد ١٠٬٠٠٠ د.ع</div></div><span class="chip" style="background:#FBE6E4;color:#A82620">لم يدفع</span></div><div class="bar"><i style="width:62%"></i></div><div class="lbl" style="margin-top:4px">جُمع <bdi>٦٢٪</bdi> · <bdi>١٠٨</bdi> من <bdi>١٧٤</bdi> فرداً</div></div>
+    <div class="ev"><div class="row"><div class="ic">◆</div><div style="flex:1"><b>دية — قضية …</b><div class="lbl">حصتك ٥٬٠٠٠ د.ع</div></div><span class="chip" style="background:#E3F2EA;color:#1E6B47">واصل</span></div></div>
+  </div><div class="tabs"><div class="on"><b></b>الرئيسية</div><div><b></b>المبالغ</div><div><b></b>الدردشة</div><div><b></b>الأخبار</div><div><b></b>المزيد</div></div></div></div>
+
+  <div class="phone dark"><div class="scr"><div class="sb"></div><div class="pad">
+    <div class="t-name" style="margin-top:6px">الدردشة</div>
+    <div class="ev"><div class="row"><div class="ic" style="background:#0F4C3A"><svg width="26" viewBox="0 0 120 120"><path d="M20 106V66Q20 28 60 12Q100 28 100 66V106" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round"/><circle cx="60" cy="86" r="11" fill="#E9C46A"/></svg></div><div style="flex:1"><b>البو عمر</b><div class="lbl">الشيخ: الفاتحة في المضيف بعد صلاة العصر</div></div><span class="chip" style="background:#5FC9A0;color:#0E0E0C">٣</span></div></div>
+    <div class="ev"><div class="row"><div class="ic">خ</div><div style="flex:1"><b>ذرية الحاج خليل</b><div class="lbl">٨٥ عضواً</div></div></div></div>
+    <div class="ev"><div class="row"><div class="ic">ق</div><div style="flex:1"><b>ذرية الحاج قاسم</b><div class="lbl">٢٨ عضواً</div></div></div></div>
+    <div class="ev"><div class="row"><div class="av">م</div><div style="flex:1"><b>مهدي صالح خليل</b><div class="lbl">وصل المبلغ، جزاك الله خير</div></div></div></div>
+  </div><div class="tabs"><div><b></b>الرئيسية</div><div><b></b>المبالغ</div><div class="on"><b></b>الدردشة</div><div><b></b>الأخبار</div><div><b></b>المزيد</div></div></div></div>
+
+  <div class="phone"><div class="scr"><div class="sb"></div><div class="pad">
+    <div class="t-name" style="margin-top:6px">تحقق الهوية</div>
+    <div style="height:300px;border-radius:24px;background:#1b1b1a;position:relative;margin-top:10px;overflow:hidden">
+      <div style="position:absolute;inset:60px 24px;border:3px solid #E9C46A;border-radius:18px;box-shadow:0 0 0 999px #0008"></div>
+      <div style="position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#fff;font-size:13px">ضع وجه الهوية داخل الإطار — يُلتقط تلقائياً</div>
+    </div>
+    <div class="ev" style="margin-top:14px"><div class="row"><div class="av" style="border-radius:14px">✓</div><div style="flex:1"><b>قاسم حازم احمد</b><div class="lbl">مطابق للهوية ✓ · موجود في القائمة ✓</div></div></div></div>
+    <div class="btn" style="background:#0F4C3A;color:#fff">إكمال التسجيل</div>
+  </div></div></div>
+</div>
+
+<h2>بطاقة المطوّر</h2>
+<div class="dev">
+  <div class="top"><div style="flex:1;position:relative;z-index:1"><div style="font-size:12px;color:#E9C46A">صانع التطبيق</div><div class="nm">محمد حازم احمد</div></div>
+    <div style="width:56px;height:56px;border-radius:18px;background:#ffffff1f;display:flex;align-items:center;justify-content:center;position:relative;z-index:1"><img src="logo-mark-white.svg" width="34"></div></div>
+  <div class="badge"><span style="color:#0F4C3A">◆</span> مطوّر التطبيقات · صانع تطبيق «سعي»</div>
+  <div class="links">
+    <div class="lk" style="background:#25D3661a;border:1px solid #25D36640"><span style="background:#25D366"></span>واتساب</div>
+    <div class="lk" style="background:#229ED91a;border:1px solid #229ED940"><span style="background:#229ED9"></span>تلغرام</div>
+    <div class="lk" style="background:#E1306C1a;border:1px solid #E1306C40"><span style="background:#E1306C"></span>إنستغرام</div>
+    <div class="lk" style="background:#1877F21a;border:1px solid #1877F240"><span style="background:#1877F2"></span>فيسبوك</div>
+  </div>
+</div>
+
+<p class="lbl" style="margin-top:40px">مسودة الهوية — الجلسة ١. المصدر: system/05-brand.md</p>
+</body>
+</html>

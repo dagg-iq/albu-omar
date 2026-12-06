@@ -1,0 +1,13 @@
+{
+  "name": "almudheef",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test -w @mudheef/shared",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "roster:gen": "node scripts/gen-roster.mjs"
+  }
+}

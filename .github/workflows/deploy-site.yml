@@ -1,7 +1,9 @@
 # ينشر صفحة التنزيل + لوحة التحكم على Firebase Hosting:
 #   https://<المشروع>.web.app         صفحة التنزيل
 #   https://<المشروع>.web.app/admin   لوحة التحكم
-# المتغيرات: FIREBASE_PROJECT_ID، SUPABASE_URL. الأسرار: FIREBASE_SERVICE_ACCOUNT، SUPABASE_ANON_KEY
+#   https://<المشروع>.web.app/app     نسخة الويب من التطبيق (للآيفون) — حين يُضبط SUPABASE_URL
+# المتغيرات: FIREBASE_PROJECT_ID، SUPABASE_URL، IPHONE_APP (on = إظهارها في صفحة التنزيل)
+# الأسرار: FIREBASE_SERVICE_ACCOUNT، SUPABASE_ANON_KEY، VAPID_PUBLIC_KEY (إشعارات الآيفون)
 name: Deploy Site
 on:
   workflow_dispatch:
@@ -10,6 +12,7 @@ on:
     paths:
       - 'apps/site/**'
       - 'apps/admin/**'
+      - 'apps/mobile/**'
       - 'packages/shared/**'
       - 'firebase.json'
       - 'scripts/build-hosting.sh'
@@ -47,6 +50,11 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           DOWNLOAD_URL: ${{ vars.DOWNLOAD_URL }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          EXPO_PUBLIC_SITE_URL: ${{ vars.SITE_URL }}
+          IPHONE_APP: ${{ vars.IPHONE_APP }}
         run: bash scripts/build-hosting.sh
       - name: Deploy to Firebase Hosting
         if: steps.check.outputs.ok == 'true'

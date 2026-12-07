@@ -16,6 +16,7 @@ import { DialogHost } from '@/lib/dialog';
 import { SessionProvider, useSession } from '@/lib/session';
 import { AppThemeProvider, fontAssets, useTheme } from '@/lib/theme';
 import { Toasts } from '@/lib/toast';
+import { registerServiceWorker } from '@/lib/web-push';
 
 // التطبيق عربي بالكامل: من اليمين لليسار
 if (Platform.OS !== 'web') {
@@ -25,6 +26,8 @@ if (Platform.OS !== 'web') {
 } else if (typeof document !== 'undefined') {
   document.documentElement.dir = 'rtl';
   document.documentElement.lang = 'ar';
+  // عامل الخدمة: الإشعارات + الفتح بلا إنترنت (نسخة الويب/الآيفون)
+  registerServiceWorker();
 }
 
 SplashScreen.preventAutoHideAsync().catch(() => {});

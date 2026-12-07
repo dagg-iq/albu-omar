@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { LogoMark } from '@/components/icon';
+import { InstallHint } from '@/components/install-hint';
 import { Button, Screen, T } from '@/components/ui';
 import { useTheme } from '@/lib/theme';
 
@@ -24,6 +25,7 @@ export default function Welcome() {
         </Animated.View>
       </View>
       <Animated.View entering={FadeInDown.delay(240).duration(320)} style={{ gap: 10 }}>
+        <InstallHint />
         <Button title="تسجيل جديد" icon="user-plus" onPress={() => router.push('/name')} />
         <Button title="لدي حساب" variant="secondary" onPress={() => router.push('/login')} />
         <T dim center size={12} style={{ marginTop: 4 }}>التطبيق خاص بأبناء البو عمر البالغين المدرجين في قائمة العشيرة.</T>

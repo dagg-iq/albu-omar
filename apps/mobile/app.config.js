@@ -20,5 +20,9 @@ module.exports = ({ config }) => {
   } else {
     config.updates = { ...config.updates, enabled: false };
   }
+  // نسخة الويب تحت مسار فرعي من الموقع (مثل /app) — يضبطه scripts/build-hosting.sh
+  if (process.env.EXPO_PUBLIC_WEB_BASE) {
+    config.experiments = { ...config.experiments, baseUrl: process.env.EXPO_PUBLIC_WEB_BASE.replace(/\/+$/, '') };
+  }
   return config;
 };

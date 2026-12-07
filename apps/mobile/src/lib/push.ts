@@ -3,6 +3,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Device from 'expo-device';
 import type * as NotificationsModule from 'expo-notifications';
 import { Platform } from 'react-native';
+import { onWebNotificationTap, subscribeWebPush } from './web-push';
 
 /**
  * الإشعارات الفورية. مكتبة الإشعارات لا تعمل داخل Expo Go على أندرويد ومجرد استيرادها يوقف التطبيق،
@@ -57,7 +58,7 @@ export async function notifyDownload(title: string, body: string, done: boolean)
   } catch { /* الإشعار تحسين فقط */ }
 }
 
-export type PushResult = 'ok' | 'denied' | 'unsupported' | 'error' | 'disabled';
+export type PushResult = 'ok' | 'denied' | 'unsupported' | 'needs-install' | 'error' | 'disabled';
 const OFF_KEY = 'albuomar.push.off';
 
 export async function pushDisabled(): Promise<boolean> {
@@ -69,6 +70,15 @@ export async function setPushDisabled(off: boolean) {
 
 /** يطلب الإذن، ويعيد رمز الجهاز (FCM) بعد تسجيله في الخادم لحساب المستخدم الحالي */
 export async function registerPush(opts: { auto?: boolean } = {}): Promise<{ result: PushResult; token?: string }> {
+  if (Platform.OS === 'web') {
+    if (opts.auto && (await pushDisabled())) return { result: 'disabled' };
+    const r = await subscribeWebPush(!!opts.auto);
+    if (r.token) {
+      const { api } = await import('./backend');
+      await api().registerPushToken(r.token, 'web').catch(() => {});
+    }
+    return r;
+  }
   const N = notifications();
   if (!N || !Device.isDevice) return { result: 'unsupported' };
   if (opts.auto && (await pushDisabled())) return { result: 'disabled' };
@@ -91,6 +101,7 @@ export async function registerPush(opts: { auto?: boolean } = {}): Promise<{ res
 
 /** ضغط إشعار ← المسار المكتوب فيه */
 export function onNotificationTap(go: (url: string) => void): () => void {
+  if (Platform.OS === 'web') return onWebNotificationTap(go);
   const N = notifications();
   if (!N) return () => {};
   const sub = N.addNotificationResponseReceivedListener((r) => {

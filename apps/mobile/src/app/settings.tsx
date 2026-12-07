@@ -38,11 +38,11 @@ export default function Settings() {
       <Card>
         <Toggle title="الإشعارات" subtitle="المبالغ الجديدة والوصولات والأخبار" value={push} onChange={async (v) => {
           setPush(v);
+          // طلب الإذن أولاً: المتصفح (خاصة الآيفون) يقبله فقط مباشرة بعد الضغطة
+          const r = v ? await registerPush() : null;
           await setPushDisabled(!v);
-          if (v) {
-            const r = await registerPush();
-            if (r.result === 'denied') Alert.alert('الإشعارات مرفوضة', 'اسمح للتطبيق بالإشعارات من إعدادات الهاتف.');
-          }
+          if (r?.result === 'denied') Alert.alert('الإشعارات مرفوضة', 'اسمح للتطبيق بالإشعارات من إعدادات الهاتف.');
+          else if (r?.result === 'needs-install') Alert.alert('ثبّت التطبيق أولاً', 'في الآيفون تعمل الإشعارات بعد تثبيت التطبيق: من Safari اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك.');
         }} />
         {Platform.OS !== 'web' ? (
           <>

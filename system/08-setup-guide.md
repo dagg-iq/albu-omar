@@ -61,10 +61,13 @@ aistudio.google.com ← Get API key ← Create. ضعه Secret باسم `GEMINI_A
 وVariable `UPDATES_URL` = `https://u.expo.dev/<المعرّف>`. بعدها أي تعديل في الواجهة يصل للناس بـ **OTA update** خلال دقائق بلا APK.
 (بدون هذه الخطوة: كل تحديث عبر APK جديد، وهو تلقائي أيضاً.)
 
-## ٦. الآيفون (لاحقاً)
-نسخة الويب جاهزة (`apps/mobile`، `npx expo export -p web`) مع أيقونة الشاشة الرئيسية. تُنشر على Firebase Hosting كموقع ثانٍ
-ويُثبّت من Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية». إشعارات الآيفون تحتاج مفاتيح VAPID
-(`npx web-push generate-vapid-keys` ← Secrets `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY`، وVariable `VAPID_SUBJECT` = `mailto:<بريدك>`).
+## ٦. الآيفون (متى ما أردت)
+نسخة الويب من التطبيق تُنشر وحدها مع الموقع على `https://<الموقع>/app/` (بعد ضبط `SUPABASE_URL`)، بنفس الحسابات والبيانات.
+تُثبَّت من Safari ← مشاركة ← «إضافة إلى الشاشة الرئيسية»، وتفتح حتى بلا إنترنت، والتطبيق نفسه يرشد صاحب الآيفون لهذه الخطوة.
+1. **الإشعارات**: من حاسوبك `npx web-push generate-vapid-keys` ← Secrets `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY`،
+   وVariable `VAPID_SUBJECT` = `mailto:<بريدك>`. ثم شغّل **Deploy Supabase** و**Deploy Site** مرة.
+   (الآيفون يحتاج iOS 16.4 أو أحدث، والإشعارات تعمل فقط من الأيقونة المثبّتة، ويفعّلها الشخص من «الإعدادات» داخل التطبيق.)
+2. **الإعلان عنها**: Variable `IPHONE_APP` = `on` ← تتحول «قريباً» في صفحة التنزيل إلى «متاحة» مع زر الفتح.
 
 ## ٧. الحماية والصيانة (تعمل وحدها)
 - **نسخة احتياطية أسبوعية مشفّرة**: Secret `BACKUP_PASSPHRASE` (جملة سرية أخرى تحفظها). تُحفظ ٩٠ يوماً في Actions.

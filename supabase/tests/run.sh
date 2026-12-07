@@ -3,7 +3,7 @@
 #   ١. قاعدة جديدة + محاكاة auth (auth_stub.sql)
 #   ٢. كل الـ migrations (عدا التخزين) + seed مرتين — للتأكد أنها آمنة لإعادة التشغيل
 #   ٣. اختبارات الصلاحيات والمال (rls_test.sql)
-#   ٤. اختبار تطابق الخوارزميات مع packages/shared (sql-parity.test.ts) — SKIP_PARITY=1 لتخطيه
+#   ٤. تطابق الخوارزميات مع packages/shared (sql-parity) + عقد استدعاءات SupabaseBackend (supabase-contract) — SKIP_PARITY=1 لتخطيهما
 # الاتصال من متغيرات libpq المعتادة: PGHOST PGPORT PGUSER (الافتراضي postgres). القاعدة: albuomar_test (أو TEST_DB).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,7 +29,7 @@ $PSQL -d "$DB" -o /dev/null -f tests/rls_test.sql
 echo "✓ rls_test.sql"
 
 if [ "${SKIP_PARITY:-0}" != "1" ]; then
-  (cd ../packages/shared && PG_PARITY=1 PGDATABASE="$DB" npx vitest run src/sql-parity.test.ts)
-  echo "✓ تطابق الخوارزميات"
+  (cd ../packages/shared && PG_PARITY=1 PGDATABASE="$DB" npx vitest run src/sql-parity.test.ts src/supabase-contract.test.ts)
+  echo "✓ تطابق الخوارزميات + عقد SupabaseBackend مع القاعدة"
 fi
 echo "✓ كل الاختبارات نجحت"

@@ -1,0 +1,17 @@
+{
+  "name": "البو عمر",
+  "short_name": "البو عمر",
+  "description": "تطبيق عشيرة البو عمر: المبالغ والمناسبات والأخبار والدردشة",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F3EC",
+  "theme_color": "#0F4C3A",
+  "icons": [
+    { "src": "/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

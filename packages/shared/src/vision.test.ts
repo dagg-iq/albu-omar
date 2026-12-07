@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeFrame, CaptureGate, CARD_RATIO, crop, enhance, faceBoxOnCard, faceFromCard, findCard, guideRect, resize, sharpness, toGray, type Img, type Rect } from './vision';
+import { analyzeFrame, CaptureGate, CARD_RATIO, crop, enhance, expandQuad, faceBoxOnCard, faceFromCard, findCard, guideRect, resize, sharpness, toGray, warpQuad, type Img, type Quad, type Rect } from './vision';
 
 function rng(seed: number) {
   let a = seed;
@@ -140,4 +140,81 @@ describe('الرؤية', () => {
     const face = faceFromCard(card);
     expect([face.width, face.height]).toEqual([512, 512]);
   });
+
+  it('البطاقة المائلة حتى ١٠° على خلفية داكنة أو فاتحة (مثل طاولة بيضاء): زوايا ±٤ بكسل وميل ±١°', () => {
+    for (const bg of [70, 232]) {
+      for (const deg of [-8, 5, 10]) {
+        const cw = g.w * 0.9;
+        const img = tilted(W / 2 + 4, H / 2 - 3, cw, deg, bg);
+        const { quad, angle, confidence } = findCard(toGray(img), W, H, g);
+        expect(confidence).toBeGreaterThan(0.6);
+        expect(Math.abs(angle - deg)).toBeLessThan(1);
+        const truth = corners(W / 2 + 4, H / 2 - 3, cw, deg);
+        quad.forEach((p, i) => {
+          expect(Math.abs(p.x - truth[i]!.x)).toBeLessThanOrEqual(4);
+          expect(Math.abs(p.y - truth[i]!.y)).toBeLessThanOrEqual(4);
+        });
+        expect(analyzeFrame(img, { minSharpness: 0 }).hint).toBe('ok');
+      }
+    }
+  });
+
+  it('ميل كبير (١٥°) ← «اجعلها مستقيمة» لا التقاط', () => {
+    const a = analyzeFrame(tilted(W / 2, H / 2, g.w * 0.9, 15, 70), { minSharpness: 0 });
+    expect(a.hint).toBe('align');
+  });
+
+  it('القص بتصحيح الميل يعيد البطاقة مستقيمة', () => {
+    const cw = g.w * 0.9;
+    const ch = cw / CARD_RATIO;
+    const straight = warpQuad(tilted(W / 2, H / 2, cw, 0, 70), corners(W / 2, H / 2, cw, 0), 240, 151);
+    const img = tilted(W / 2, H / 2, cw, 8, 70);
+    const { quad } = findCard(toGray(img), W, H, g);
+    const fixed = warpQuad(img, quad, 240, 151);
+    // بلا تصحيح: قص المستطيل المحيط ثم تصغيره
+    const xs = quad.map((p) => p.x), ys = quad.map((p) => p.y);
+    const naive = resize(crop(img, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }), 240, 151);
+    const diff = (a: Img, b: Img) => {
+      let s2 = 0;
+      for (let i = 0; i < a.data.length; i += 4) s2 += Math.abs(a.data[i]! - b.data[i]!);
+      return s2 / (a.data.length / 4);
+    };
+    expect(diff(fixed, straight)).toBeLessThan(12);
+    expect(diff(naive, straight)).toBeGreaterThan(diff(fixed, straight) * 2.5);
+    expect(ch).toBeGreaterThan(0);
+    // الهامش يوسّع من المركز
+    const e = expandQuad(quad, 0.1);
+    expect(e[0].x).toBeLessThan(quad[0].x);
+    expect(e[2].y).toBeGreaterThan(quad[2].y);
+  });
 });
+
+/** زوايا بطاقة عرضها cw مدوّرة deg درجة حول (cx, cy) */
+function corners(cx: number, cy: number, cw: number, deg: number): Quad {
+  const ch = cw / CARD_RATIO;
+  const a = (deg * Math.PI) / 180;
+  const pt = (u: number, v: number) => ({ x: cx + u * Math.cos(a) - v * Math.sin(a), y: cy + u * Math.sin(a) + v * Math.cos(a) });
+  return [pt(-cw / 2, -ch / 2), pt(cw / 2, -ch / 2), pt(cw / 2, ch / 2), pt(-cw / 2, ch / 2)];
+}
+
+/** بطاقة مدوّرة على خلفية مستوية bg (مع تشويش)، بنفس رسم البطاقة في scene */
+function tilted(cx: number, cy: number, cw: number, deg: number, bg: number): Img {
+  const ch = cw / CARD_RATIO;
+  const r = rng(11);
+  const data = new Uint8ClampedArray(W * H * 4);
+  const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+    const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+    let val = bg + r() * 14;
+    if (Math.abs(u) < cw / 2 && Math.abs(v) < ch / 2) {
+      const lx = u / cw + 0.5, ly = v / ch + 0.5;
+      val = 205 + r() * 10;
+      if (lx > 0.4 && lx < 0.92 && Math.floor(ly * 12) % 2 === 1 && ly > 0.2 && ly < 0.85) val = 50;
+      if (lx > 0.05 && lx < 0.33 && ly > 0.25 && ly < 0.8) val = 120 + 40 * Math.sin(lx * 60);
+    }
+    const i = (y * W + x) * 4;
+    data[i] = val; data[i + 1] = val; data[i + 2] = val; data[i + 3] = 255;
+  }
+  return { width: W, height: H, data };
+}

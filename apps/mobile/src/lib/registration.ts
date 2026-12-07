@@ -1,6 +1,6 @@
 import {
-  analyzeFrame, crop, enhance, faceFromCard, guideRect, resize, ROSTER, verifyRegistration,
-  type IdReadResult, type Img, type Rect, type VerifyResult,
+  analyzeFrame, crop, enhance, expandQuad, faceFromCard, guideRect, resize, ROSTER, verifyRegistration, warpQuad,
+  type IdReadResult, type Img, type Quad, type Rect, type VerifyResult,
 } from '@albuomar/shared';
 import { useSyncExternalStore } from 'react';
 import { decodeImage, encodeJpeg } from './image-io';
@@ -61,18 +61,28 @@ export async function processCapture(uri: string, guideFrac?: Rect | null): Prom
     ? { x: guideFrac.x * small.width, y: guideFrac.y * small.height, w: guideFrac.w * small.width, h: guideFrac.h * small.height }
     : guideRect(small.width, small.height);
   const a = analyzeFrame(small, { guide, minSharpness: 0 });
-  const detected = !!a.rect && a.confidence >= 0.5;
-  // هامش ٢٪ حول الحواف المكتشفة حتى لا تُقص الحروف، أو الإطار الموجّه بهامش أوسع
-  const base = detected ? a.rect! : guide;
-  const m = detected ? 0.02 : 0.04;
-  const r: Rect = {
-    x: Math.max(0, (base.x - base.w * m) / s),
-    y: Math.max(0, (base.y - base.h * m) / s),
-    w: Math.min(full.width, (base.w * (1 + 2 * m)) / s),
-    h: Math.min(full.height, (base.h * (1 + 2 * m)) / s),
-  };
-  let card = crop(full, r);
-  if (card.width > CARD_W) card = resize(card, CARD_W, Math.round((card.height * CARD_W) / card.width));
+  const detected = !!a.quad && a.confidence >= 0.5;
+  let card: Img;
+  if (detected) {
+    // الزوايا الأربع بدقة الصورة الكاملة + هامش ٢٪ حتى لا تُقص الحروف، ثم تقويم الميل
+    const q = expandQuad(a.quad!.map((p) => ({ x: p.x / s, y: p.y / s })) as Quad, 0.04);
+    const side = (i: number, j: number) => Math.hypot(q[i]!.x - q[j]!.x, q[i]!.y - q[j]!.y);
+    const cw = (side(0, 1) + side(3, 2)) / 2;
+    const ch = (side(0, 3) + side(1, 2)) / 2;
+    const outW = Math.round(Math.min(CARD_W, cw));
+    card = warpQuad(full, q, outW, Math.max(1, Math.round((outW * ch) / cw)));
+  } else {
+    // لم تُكتشف الحواف: الإطار الموجّه بهامش أوسع
+    const m = 0.04;
+    const r: Rect = {
+      x: Math.max(0, (guide.x - guide.w * m) / s),
+      y: Math.max(0, (guide.y - guide.h * m) / s),
+      w: Math.min(full.width, (guide.w * (1 + 2 * m)) / s),
+      h: Math.min(full.height, (guide.h * (1 + 2 * m)) / s),
+    };
+    card = crop(full, r);
+    if (card.width > CARD_W) card = resize(card, CARD_W, Math.round((card.height * CARD_W) / card.width));
+  }
   card = enhance(card);
   return { cardImage: await encodeJpeg(card, 0.88), cardPixels: card, detected };
 }

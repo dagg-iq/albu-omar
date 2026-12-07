@@ -1,4 +1,4 @@
-import { analyzeFrame, CaptureGate, CARD_RATIO, FRAME_HINT_TEXT, type FrameHint, type Rect } from '@albuomar/shared';
+import { analyzeFrame, CaptureGate, CARD_RATIO, FRAME_HINT_TEXT, type FrameHint, type Quad, type Rect } from '@albuomar/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Polygon } from 'react-native-svg';
 import { Icon } from '@/components/icon';
 import { tap } from '@/components/motion';
 import { RegSteps } from '@/components/reg-steps';
@@ -73,7 +74,9 @@ function CameraStep({ onShot, onGallery, error }: {
   const [failed, setFailed] = useState<string | null>(null);
   const [torch, setTorch] = useState(false);
   const [hint, setHint] = useState<FrameHint>('no_card');
-  const [found, setFound] = useState<Rect | null>(null);
+  const [found, setFound] = useState<Quad | null>(null);
+  // آخر تحويل بين الشاشة والصورة (العرض بأسلوب cover) — ليُرسل الإطار بإحداثيات الصورة عند الضغط اليدوي
+  const lastMap = useRef<{ s: number; ox: number; oy: number; iw: number; ih: number } | null>(null);
   const [progress, setProgress] = useState(0);
   const [slow, setSlow] = useState(false);
   const shooting = useRef(false);
@@ -116,17 +119,18 @@ function CameraStep({ onShot, onGallery, error }: {
           const ox = (view.w - img.width * s) / 2;
           const oy = (view.h - img.height * s) / 2;
           const g = { x: (guide.x - ox) / s, y: (guide.y - oy) / s, w: guide.w / s, h: guide.h / s };
+          lastMap.current = { s, ox, oy, iw: img.width, ih: img.height };
           const a = analyzeFrame(img, { guide: g, minSharpness: MIN_SHARP });
           if (!alive) break;
           setHint(a.hint);
-          setFound(a.rect ? { x: a.rect.x * s + ox, y: a.rect.y * s + oy, w: a.rect.w * s, h: a.rect.h * s } : null);
+          setFound(a.quad ? (a.quad.map((p) => ({ x: p.x * s + ox, y: p.y * s + oy })) as Quad) : null);
           const pass = gate.push(a);
           setProgress(gate.progress());
           if (Date.now() - started > 12000) setSlow(true);
           if (pass) {
             tap('success');
-            const r = a.rect!;
-            await shoot({ x: r.x / img.width, y: r.y / img.height, w: r.w / img.width, h: r.h / img.height });
+            // نفس الإطار الذي حُلّل فيه، بنسب الصورة: المعالجة تعيد اكتشاف الزوايا في الصورة الكاملة
+            await shoot({ x: g.x / img.width, y: g.y / img.height, w: g.w / img.width, h: g.h / img.height });
             break;
           }
         } catch {
@@ -179,10 +183,15 @@ function CameraStep({ onShot, onGallery, error }: {
       {guide ? <Mask guide={guide} /> : null}
       {guide ? <GuideCorners guide={guide} color={tone} /> : null}
       {found && guide ? (
-        <View pointerEvents="none" style={{
-          position: 'absolute', left: found.x, top: found.y, width: found.w, height: found.h,
-          borderWidth: 2, borderRadius: 10, borderColor: ok ? c.goldBright : 'rgba(255,255,255,0.55)',
-        }} />
+        <Svg pointerEvents="none" style={{ position: 'absolute', inset: 0 } as never} width="100%" height="100%">
+          <Polygon
+            points={found.map((p) => `${p.x},${p.y}`).join(' ')}
+            fill={ok ? 'rgba(201,162,74,0.12)' : 'none'}
+            stroke={ok ? c.goldBright : 'rgba(255,255,255,0.6)'}
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+        </Svg>
       ) : null}
 
       {/* الشريط العلوي */}
@@ -218,7 +227,9 @@ function CameraStep({ onShot, onGallery, error }: {
             onPress={() => {
               tap('medium');
               if (!guide || !view) return shoot(null);
-              shoot({ x: guide.x / view.w, y: guide.y / view.h, w: guide.w / view.w, h: guide.h / view.h });
+              const m = lastMap.current;
+              if (!m) return shoot({ x: guide.x / view.w, y: guide.y / view.h, w: guide.w / view.w, h: guide.h / view.h });
+              shoot({ x: (guide.x - m.ox) / m.s / m.iw, y: (guide.y - m.oy) / m.s / m.ih, w: guide.w / m.s / m.iw, h: guide.h / m.s / m.ih });
             }}
             style={({ pressed }) => ({
               width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#fff',

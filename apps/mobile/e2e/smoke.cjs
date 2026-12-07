@@ -39,7 +39,7 @@ async function makeCardPhoto(browser, name, file) {
   const [first, father, grand] = name.split(' ');
   const pg = await browser.newPage({ viewport: { width: 1200, height: 1600 } });
   await pg.setContent(`<html><body style="margin:0;background:#3b2f27;display:flex;align-items:center;justify-content:center;height:1600px">
-    <div style="width:1030px;height:650px;border-radius:36px;background:linear-gradient(135deg,#e9efe4,#d7e3d2);position:relative;font-family:sans-serif;direction:rtl;box-shadow:0 10px 40px #0008">
+    <div style="width:1030px;height:650px;border-radius:36px;background:linear-gradient(135deg,#e9efe4,#d7e3d2);position:relative;font-family:sans-serif;direction:rtl;box-shadow:0 10px 40px #0008;transform:rotate(-5deg)">
       <div style="position:absolute;left:50px;top:150px;width:260px;height:330px;background:linear-gradient(#b9a58f,#6d5847);border-radius:10px"></div>
       <div style="position:absolute;right:60px;top:40px;font-size:40px;font-weight:bold;color:#1f3d2b">جمهورية العراق — البطاقة الوطنية</div>
       <div style="position:absolute;right:60px;top:170px;font-size:44px;line-height:84px;color:#111">
@@ -54,9 +54,9 @@ async function makeCardVideo(browser, name, file) {
   const { execFileSync } = require('child_process');
   const [first, father, grand] = name.split(' ');
   const pg = await browser.newPage({ viewport: { width: 480, height: 640 } });
-  // مركز الإطار الموجّه في هذا الفيديو عند عرض ٣٩٠×٨٤٤: (٢٤٠، ٢٨١)، عرضه ≈ ٢٥٤
+  // مركز الإطار الموجّه في هذا الفيديو عند عرض ٣٩٠×٨٤٤: (٢٤٠، ٢٨١)، عرضه ≈ ٢٥٤ — والبطاقة مائلة ٧° لاختبار تقويم الميل
   await pg.setContent(`<html><body style="margin:0;width:480px;height:640px;background:#3b2f27;position:relative;overflow:hidden">
-    <div style="position:absolute;left:116px;top:203px;width:248px;height:156px;border-radius:9px;background:#e4ecdf;font-family:sans-serif;direction:rtl">
+    <div style="position:absolute;left:116px;top:203px;width:248px;height:156px;border-radius:9px;background:#e4ecdf;font-family:sans-serif;direction:rtl;transform:rotate(7deg)">
       <div style="position:absolute;left:12px;top:36px;width:62px;height:80px;background:#7a6350;border-radius:3px"></div>
       <div style="position:absolute;right:12px;top:8px;font-size:11px;font-weight:bold;color:#1f3d2b">جمهورية العراق — البطاقة الوطنية</div>
       <div style="position:absolute;right:12px;top:38px;font-size:13px;line-height:22px;color:#111"><div>الاسم: ${first}</div><div>الأب: ${father}</div><div>الجد: ${grand}</div><div>اللقب: البو عمر</div></div>

@@ -18,7 +18,7 @@
   `candidate_ids[]`، `card_key` (يُحذف بعد المدة)، `face_key`، `reviewed_by`، `reviewed_at`.
 
 ### المال
-- **`events`** — المناسبة: `type`، `title`، `body`، `mode` (per_person/total)، `method` (exact/round_up)، `amount`، `step`،
+- **`events`** — المناسبة (بلا أنواع ثابتة): `title`، `body`، `mode` (per_person/total)، `method` (exact/round_up)، `amount`، `step`،
   `deadline`، `status` (draft/published/closed/cancelled)، `beneficiary`، `confidential bool`، `created_by`، `published_at`.
 - **`event_dues`** — (`event_id`, `member_id`) مفتاح، `weight`، `amount`، `exempt_reason`. تُكتب عند النشر فقط.
 - **`payments`** — `id uuid`، `member_id`، `event_id null`، `amount`، `method` (cash/transfer/…)، `received_by`، `receipt_no` (تسلسلي فريد)،

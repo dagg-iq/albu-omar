@@ -1,4 +1,4 @@
-/** ألوان هوية «المَضيف» — المصدر: system/05-brand.md (نسب التباين مفحوصة، انظر theme.test.ts) */
+/** ألوان هوية التطبيق — المصدر: system/05-brand.md (نسب التباين مفحوصة، انظر theme.test.ts) */
 export const palette = {
   light: {
     bg: '#F6F3EC', // ورق دافئ
@@ -7,7 +7,7 @@ export const palette = {
     ink2: '#5E5A52',
     ink3: '#8C877C',
     line: '#E6E0D3',
-    accent: '#0F4C3A', // أخضر المضيف
+    accent: '#0F4C3A', // الأخضر
     accentInk: '#FFFFFF',
     soft: '#E7F0EC',
     softInk: '#0B3A2C',

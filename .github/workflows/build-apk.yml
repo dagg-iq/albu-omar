@@ -129,7 +129,7 @@ jobs:
             rm -f out/albuomar.apk.idsig
           fi
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 23 out/albuomar.apk > verify.txt || { cat verify.txt; echo "::error::ملف APK لا يجتاز التحقق من التوقيع"; exit 1; }
+            "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 out/albuomar.apk > verify.txt || { cat verify.txt; echo "::error::ملف APK لا يجتاز التحقق من التوقيع"; exit 1; }
             grep -E 'Verified using|SHA-256' verify.txt
           fi
           ls -lh out

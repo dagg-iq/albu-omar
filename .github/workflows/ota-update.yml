@@ -1,0 +1,39 @@
+# تحديثات صغيرة في الخلفية (OTA) بلا APK جديد: تغييرات الواجهة والنصوص والمنطق.
+# النسخ المثبتة تأخذها عند الفتح التالي؛ «runtimeVersion: fingerprint» يمنع إرسال تحديث لنسخة لا تناسبه
+# (أي تغيير في المكتبات الأصلية يحتاج APK جديداً من Build APK).
+# يحتاج حساب Expo مجاني: السر EXPO_TOKEN، والمتغير UPDATES_URL (https://u.expo.dev/<projectId>) نفسه المستعمل في بناء APK.
+name: OTA update
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'وصف التحديث'
+        required: false
+        default: 'تحسينات'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      UPDATES_URL: ${{ vars.UPDATES_URL }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check settings
+        run: |
+          if [ -z "$EXPO_TOKEN" ] || [ -z "$UPDATES_URL" ]; then
+            echo "::error::أضف السر EXPO_TOKEN والمتغير UPDATES_URL أولاً (system/08-setup-guide.md)."; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test && npm run typecheck -w @albuomar/mobile
+      - name: Publish update
+        working-directory: apps/mobile
+        run: npx -y eas-cli@latest update --branch production --platform android --message "${{ github.event.inputs.message }}" --non-interactive

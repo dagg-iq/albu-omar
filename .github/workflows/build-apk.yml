@@ -1,0 +1,197 @@
+# يبني ملف APK لتطبيق «البو عمر»، يوقّعه بالمفتاح الثابت، وينشره:
+#   ١. في Releases هذا المستودع (خاص) دائماً
+#   ٢. في مستودع عام للتنزيل (المتغير RELEASES_REPO + السر RELEASES_TOKEN) ثم يحدّث رابط زر التنزيل في الموقع،
+#      والتطبيقات المثبتة تكتشف النسخة الجديدة من download.json وتنزّلها في الخلفية.
+# المتغيرات (Settings ← Variables): SUPABASE_URL، SITE_URL، UPDATES_URL (اختياري)، RELEASES_REPO
+# الأسرار: SUPABASE_ANON_KEY، SIGNING_PASSPHRASE، GOOGLE_SERVICES_JSON (للإشعارات)، RELEASES_TOKEN
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/shared/**'
+      - 'package-lock.json'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+      HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' && vars.RELEASES_REPO != '' }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_SITE_URL: ${{ vars.SITE_URL }}
+      UPDATES_URL: ${{ vars.UPDATES_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      - name: Checks before building
+        run: |
+          npm test
+          npm run typecheck -w @albuomar/mobile
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ]; then
+            echo "::warning::المتغير SUPABASE_URL غير مضاف — النسخة ستعمل بالبيانات التجريبية فقط."
+          fi
+
+      - name: Firebase config (notifications)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > apps/mobile/google-services.json
+            node -e "JSON.parse(require('fs').readFileSync('apps/mobile/google-services.json','utf8')); console.log('✓ google-services.json')"
+          else
+            echo "::warning::السر GOOGLE_SERVICES_JSON غير موجود — النسخة ستُبنى بلا إشعارات فورية."
+          fi
+
+      - name: Generate Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+          APK_BUILD: ${{ github.run_number }}
+
+      - name: Release signing key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          ENC=signing/albuomar-release.keystore.enc
+          if [ -f "$ENC" ]; then
+            if [ -z "$SIGNING_PASSPHRASE" ]; then
+              echo "::error::مفتاح التوقيع موجود لكن السر SIGNING_PASSPHRASE غير مضاف. لا نبني بمفتاح مختلف حتى لا ينكسر التحديث."
+              exit 1
+            fi
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SIGNING_PASSPHRASE -in "$ENC" -out "$RUNNER_TEMP/albuomar.keystore"
+            {
+              echo "ALBUOMAR_KEYSTORE=$RUNNER_TEMP/albuomar.keystore"
+              echo "ALBUOMAR_KEY_ALIAS=albuomar"
+            } >> "$GITHUB_ENV"
+            ALBUOMAR_KEYSTORE="$RUNNER_TEMP/albuomar.keystore" ALBUOMAR_STORE_PASSWORD="$SIGNING_PASSPHRASE" ALBUOMAR_KEY_ALIAS=albuomar ALBUOMAR_KEY_PASSWORD="$SIGNING_PASSPHRASE" node scripts/apply-signing.js
+          else
+            echo "::warning::لا يوجد مفتاح توقيع خاص بعد — شغّل «Create Signing Key» قبل توزيع أي نسخة على الناس."
+          fi
+
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        env:
+          APK_BUILD: ${{ github.run_number }}
+          ALBUOMAR_STORE_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+          ALBUOMAR_KEY_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          printf '\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\n' >> gradle.properties
+          ./gradlew assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,armeabi-v7a 2>&1 | tee ../../../gradle.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Show error details
+        if: failure()
+        run: |
+          grep -n -i -E "error|exception|caused by|what went wrong" gradle.log | grep -v -i "warning" | head -150 || true
+
+      - name: Sign (v1+v2+v3) and verify
+        env:
+          ALBUOMAR_STORE_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          mkdir -p out
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk out/albuomar.apk
+          APKSIGNER=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -n "$APKSIGNER" ] && [ -n "${ALBUOMAR_KEYSTORE:-}" ]; then
+            "$APKSIGNER" sign --ks "$ALBUOMAR_KEYSTORE" --ks-key-alias "$ALBUOMAR_KEY_ALIAS" \
+              --ks-pass env:ALBUOMAR_STORE_PASSWORD --key-pass env:ALBUOMAR_STORE_PASSWORD \
+              --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+              --out out/albuomar-signed.apk out/albuomar.apk
+            mv out/albuomar-signed.apk out/albuomar.apk
+            rm -f out/albuomar.apk.idsig
+          fi
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 23 out/albuomar.apk > verify.txt || { cat verify.txt; echo "::error::ملف APK لا يجتاز التحقق من التوقيع"; exit 1; }
+            grep -E 'Verified using|SHA-256' verify.txt
+          fi
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: albuomar-apk
+          path: out/albuomar.apk
+
+      - name: Publish release (private repo)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: البو عمر — نسخة ${{ github.run_number }}
+          body: |
+            ملف APK لتطبيق البو عمر (أندرويد).
+            الكود: ${{ github.sha }}
+          prerelease: true
+          files: out/albuomar.apk
+
+      - name: Publish to public releases repo
+        if: env.HAS_RELEASES_TOKEN == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: apk-${{ github.run_number }}
+          name: البو عمر — نسخة ${{ github.run_number }}
+          body: ملف APK لتطبيق البو عمر (أندرويد).
+          make_latest: true
+          files: out/albuomar.apk
+
+      - name: Point the site's download button at the new version
+        if: env.HAS_RELEASES_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.run_number }}
+        run: |
+          SIZE=$(( ($(stat -c %s out/albuomar.apk) + 524288) / 1048576 ))
+          URL="https://github.com/$RELEASES_REPO/releases/download/apk-$N/albuomar.apk"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L -r 0-0 "$URL" || true)
+            { [ "$code" = "206" ] || [ "$code" = "200" ]; } && break
+            echo "الملف غير متاح بعد ($code)… انتظار"; sleep 10
+          done
+          { [ "$code" = "206" ] || [ "$code" = "200" ]; } || { echo "::error::الملف غير متاح للعامة: $URL (هل المستودع Public؟)"; exit 1; }
+          git config user.name "albuomar-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4; do
+            git fetch origin "$GITHUB_REF_NAME" && git reset --hard "origin/$GITHUB_REF_NAME"
+            URL="$URL" N="$N" SIZE="$SIZE" node -e '
+              const fs = require("fs"); const f = "apps/site/download.json";
+              const d = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {};
+              Object.assign(d, { url: process.env.URL, apkUrl: process.env.URL, version: process.env.N, versionCode: Number(process.env.N),
+                size_mb: process.env.SIZE, sizeMB: Number(process.env.SIZE) });
+              fs.writeFileSync(f, JSON.stringify(d, null, 2) + "\n");'
+            git add apps/site/download.json
+            git diff --cached --quiet && break
+            git commit -m "نسخة التطبيق $N: رابط التنزيل والتحديث"
+            git push origin "HEAD:$GITHUB_REF_NAME" && break
+            sleep $((i * 3))
+          done
+          # الدفع بـ GITHUB_TOKEN لا يشغّل سير عمل آخر، فنشغّل نشر الموقع يدوياً
+          gh workflow run deploy-site.yml --ref "$GITHUB_REF_NAME"
+          echo "✓ الموقع سيعرض النسخة $N ($SIZE MB): $URL"

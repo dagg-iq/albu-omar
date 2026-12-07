@@ -11,7 +11,7 @@ const DEVELOPER_LINKS: { icon: IconName; label: string; url: string; color: stri
   { icon: 'facebook', label: 'فيسبوك', url: 'https://www.facebook.com/mohammed.al.ahmed.23957', color: '#1877F2' },
 ];
 
-/** بطاقة صانع التطبيق — نفس تصميم «سعي» بألوان البو عمر (بلا ذكر «سعي») */
+/** بطاقة صانع التطبيق بألوان البو عمر */
 export function DeveloperCard() {
   const { c } = useTheme();
   return (

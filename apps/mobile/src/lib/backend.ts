@@ -1,12 +1,28 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MockBackend, type Backend, type MockState } from '@albuomar/shared';
+import { MockBackend, SupabaseBackend, type Backend, type MockState } from '@albuomar/shared';
+import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { DevSettings, Platform } from 'react-native';
+import { AppState, DevSettings, Platform } from 'react-native';
 
 /**
  * مصدر البيانات الوحيد للتطبيق. الآن: خادم تجريبي في الذاكرة يُحفظ على الجهاز (حتى تبقى التجربة بعد إعادة الفتح).
- * المرحلة الأخيرة: إن وُجد EXPO_PUBLIC_SUPABASE_URL يُستعمل SupabaseBackend بنفس الواجهة (الشاشات لا تتغير).
+ * إن وُجد EXPO_PUBLIC_SUPABASE_URL (يُضبط عند بناء APK) يُستعمل SupabaseBackend بنفس الواجهة (الشاشات لا تتغير).
  */
+const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
+const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+
+async function createSupabase(): Promise<Backend> {
+  if (Platform.OS !== 'web') await import('react-native-url-polyfill/auto');
+  const { createClient } = await import('@supabase/supabase-js');
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
+  });
+  // تجديد الجلسة فقط والتطبيق ظاهر (توصية Supabase للهاتف)
+  if (Platform.OS !== 'web') {
+    AppState.addEventListener('change', (s) => (s === 'active' ? sb.auth.startAutoRefresh() : sb.auth.stopAutoRefresh()));
+  }
+  return new SupabaseBackend(sb, { appVersion: Constants.expoConfig?.version ?? '1.0.0' });
+}
 const KEY = 'albuomar.mock.v1';
 
 let instance: Backend | null = null;
@@ -23,6 +39,10 @@ function persist(state: MockState) {
 export function initBackend(): Promise<Backend> {
   if (ready) return ready;
   ready = (async () => {
+    if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      instance = await createSupabase();
+      return instance;
+    }
     let state: MockState | undefined;
     try {
       const raw = await AsyncStorage.getItem(KEY);

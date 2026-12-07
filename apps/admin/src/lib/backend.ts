@@ -1,12 +1,12 @@
-import { MockBackend, type Backend, type MockState } from '@albuomar/shared';
+import { MockBackend, SupabaseBackend, type Backend, type MockState } from '@albuomar/shared';
+import { createClient } from '@supabase/supabase-js';
 
 /**
  * مصدر البيانات الوحيد للوحة. كل الصفحات تتكلم مع `backend` فقط (واجهة Backend من packages/shared)،
  * فلا تعرف إن كانت البيانات تجريبية أو حقيقية.
  *
  * الآن: MockBackend في الذاكرة، تُحفظ حالته في localStorage بعد كل تغيير (تبقى بعد تحديث الصفحة).
- * TODO(المرحلة ٥): إن وُجد import.meta.env.VITE_SUPABASE_URL نُنشئ SupabaseBackend بدل التجريبي:
- *   if (import.meta.env.VITE_SUPABASE_URL) return new SupabaseBackend(createClient(url, anonKey));
+ * إن وُجد VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY عند البناء: SupabaseBackend (البيانات الحقيقية)،
  * ولا يتغير شيء آخر في اللوحة.
  */
 
@@ -50,7 +50,11 @@ if (typeof window !== 'undefined') {
 }
 
 function create(): Backend {
-  // TODO(المرحلة ٥): SupabaseBackend هنا عند وجود VITE_SUPABASE_URL (انظر التعليق أعلاه)
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (url && key) {
+    return new SupabaseBackend(createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }), { appVersion: 'admin' });
+  }
   return new MockBackend({ latencyMs: 120, state: restore(), onChange: persist });
 }
 

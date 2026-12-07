@@ -1,0 +1,58 @@
+# ينشر صفحة التنزيل + لوحة التحكم على Firebase Hosting:
+#   https://<المشروع>.web.app         صفحة التنزيل
+#   https://<المشروع>.web.app/admin   لوحة التحكم
+# المتغيرات: FIREBASE_PROJECT_ID، SUPABASE_URL. الأسرار: FIREBASE_SERVICE_ACCOUNT، SUPABASE_ANON_KEY
+name: Deploy Site
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/site/**'
+      - 'apps/admin/**'
+      - 'packages/shared/**'
+      - 'firebase.json'
+      - 'scripts/build-hosting.sh'
+      - '.github/workflows/deploy-site.yml'
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Firebase settings
+        id: check
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$SA" ] || [ -z "$PROJECT" ]; then
+            echo "::warning::أضف السر FIREBASE_SERVICE_ACCOUNT والمتغير FIREBASE_PROJECT_ID لنشر الموقع (system/08-setup-guide.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build site + dashboard
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          DOWNLOAD_URL: ${{ vars.DOWNLOAD_URL }}
+        run: bash scripts/build-hosting.sh
+      - name: Deploy to Firebase Hosting
+        if: steps.check.outputs.ok == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: live

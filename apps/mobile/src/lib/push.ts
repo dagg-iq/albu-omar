@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 
 /**
  * الإشعارات الفورية. مكتبة الإشعارات لا تعمل داخل Expo Go على أندرويد ومجرد استيرادها يوقف التطبيق،
- * لذلك تُحمَّل عند الحاجة فقط (نفس درس «سعي»). تسجيل رمز الجهاز في الخادم يتم في المرحلة الأخيرة.
+ * لذلك تُحمَّل عند الحاجة فقط. رمز الجهاز (FCM) يُسجَّل في الخادم بعد كل منح للإذن.
  */
 const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
@@ -67,7 +67,7 @@ export async function setPushDisabled(off: boolean) {
   await AsyncStorage.setItem(OFF_KEY, off ? '1' : '0');
 }
 
-/** يطلب الإذن ويعيد رمز الجهاز (FCM). الإرسال للخادم: registerPushToken في المرحلة الأخيرة */
+/** يطلب الإذن، ويعيد رمز الجهاز (FCM) بعد تسجيله في الخادم لحساب المستخدم الحالي */
 export async function registerPush(opts: { auto?: boolean } = {}): Promise<{ result: PushResult; token?: string }> {
   const N = notifications();
   if (!N || !Device.isDevice) return { result: 'unsupported' };
@@ -78,7 +78,12 @@ export async function registerPush(opts: { auto?: boolean } = {}): Promise<{ res
     if (status !== 'granted') status = (await N.requestPermissionsAsync()).status;
     if (status !== 'granted') return { result: 'denied' };
     const t = await N.getDevicePushTokenAsync().catch(() => null);
-    return { result: 'ok', token: t ? String(t.data) : undefined };
+    const token = t ? String(t.data) : undefined;
+    if (token) {
+      const { api } = await import('./backend');
+      await api().registerPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android').catch(() => {});
+    }
+    return { result: 'ok', token };
   } catch {
     return { result: 'error' };
   }

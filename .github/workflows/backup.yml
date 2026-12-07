@@ -1,0 +1,30 @@
+# نسخة احتياطية أسبوعية لقاعدة البيانات (المال والأسماء لا تُفقد أبداً):
+# pg_dump ← تشفير AES-256 بالجملة السرية BACKUP_PASSPHRASE ← تُحفظ ٩٠ يوماً في Actions.
+# الاسترجاع: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in backup.sql.gz.enc | gunzip | psql "<رابط القاعدة>"
+# الأسرار: SUPABASE_DB_URL (رابط الاتصال Session pooler)، BACKUP_PASSPHRASE
+name: Database backup
+on:
+  schedule:
+    - cron: '41 1 * * 5'
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Dump and encrypt
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then echo "::warning::أضف SUPABASE_DB_URL و BACKUP_PASSPHRASE لتفعيل النسخ الاحتياطي."; exit 0; fi
+          sudo apt-get install -y -q postgresql-client-16 >/dev/null 2>&1 || sudo apt-get install -y -q postgresql-client >/dev/null
+          pg_dump "$DB_URL" --no-owner --no-privileges --schema=public --schema=auth --schema=storage | gzip -9 \
+            | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -out backup.sql.gz.enc
+          ls -lh backup.sql.gz.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_number }}
+          path: backup.sql.gz.enc
+          retention-days: 90
+          if-no-files-found: ignore

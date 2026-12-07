@@ -11,3 +11,4 @@ export * from './model';
 export * from './backend';
 export * from './words';
 export { MockBackend, buildMockState, DEMO_ACCOUNTS, DEMO_PIN, DEVELOPER_PROFILE_ID, type MockState, type MockOptions } from './mock';
+export * from './vision';

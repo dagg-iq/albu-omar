@@ -34,7 +34,98 @@ async function login(page, label) {
   await sleep(800);
 }
 
+/** صورة هوية صناعية (وجه أمامي تقريبي) على طاولة داكنة، كأنها صورة هاتف */
+async function makeCardPhoto(browser, name, file) {
+  const [first, father, grand] = name.split(' ');
+  const pg = await browser.newPage({ viewport: { width: 1200, height: 1600 } });
+  await pg.setContent(`<html><body style="margin:0;background:#3b2f27;display:flex;align-items:center;justify-content:center;height:1600px">
+    <div style="width:1030px;height:650px;border-radius:36px;background:linear-gradient(135deg,#e9efe4,#d7e3d2);position:relative;font-family:sans-serif;direction:rtl;box-shadow:0 10px 40px #0008">
+      <div style="position:absolute;left:50px;top:150px;width:260px;height:330px;background:linear-gradient(#b9a58f,#6d5847);border-radius:10px"></div>
+      <div style="position:absolute;right:60px;top:40px;font-size:40px;font-weight:bold;color:#1f3d2b">جمهورية العراق — البطاقة الوطنية</div>
+      <div style="position:absolute;right:60px;top:170px;font-size:44px;line-height:84px;color:#111">
+        <div>الاسم: ${first}</div><div>الأب: ${father}</div><div>الجد: ${grand}</div><div>اللقب: البو عمر</div>
+      </div></div></body></html>`);
+  await pg.screenshot({ path: file, type: 'jpeg', quality: 92 });
+  await pg.close();
+}
+
+/** فيديو كاميرا مزيّف (y4m عمودي ٤٨٠×٦٤٠) فيه هوية داخل الإطار، لاختبار الالتقاط التلقائي */
+async function makeCardVideo(browser, name, file) {
+  const { execFileSync } = require('child_process');
+  const [first, father, grand] = name.split(' ');
+  const pg = await browser.newPage({ viewport: { width: 480, height: 640 } });
+  // مركز الإطار الموجّه في هذا الفيديو عند عرض ٣٩٠×٨٤٤: (٢٤٠، ٢٨١)، عرضه ≈ ٢٥٤
+  await pg.setContent(`<html><body style="margin:0;width:480px;height:640px;background:#3b2f27;position:relative;overflow:hidden">
+    <div style="position:absolute;left:116px;top:203px;width:248px;height:156px;border-radius:9px;background:#e4ecdf;font-family:sans-serif;direction:rtl">
+      <div style="position:absolute;left:12px;top:36px;width:62px;height:80px;background:#7a6350;border-radius:3px"></div>
+      <div style="position:absolute;right:12px;top:8px;font-size:11px;font-weight:bold;color:#1f3d2b">جمهورية العراق — البطاقة الوطنية</div>
+      <div style="position:absolute;right:12px;top:38px;font-size:13px;line-height:22px;color:#111"><div>الاسم: ${first}</div><div>الأب: ${father}</div><div>الجد: ${grand}</div><div>اللقب: البو عمر</div></div>
+    </div></body></html>`);
+  const png = file.replace(/\.y4m$/, '.png');
+  await pg.screenshot({ path: png });
+  await pg.close();
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-i', png, '-t', '3', '-r', '10', '-pix_fmt', 'yuv420p', file]);
+}
+
 const steps = {
+  async camera() {
+    const name = 'جمال عبد قاسم';
+    const video = path.resolve(out, 'card-video.y4m');
+    const tmp = await chromium.launch();
+    await makeCardVideo(tmp, name, video);
+    await tmp.close();
+    const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] });
+    const p = await newPage(browser);
+    await p.context().grantPermissions(['camera']);
+    await p.goto(`${base}/welcome`);
+    await sleep(2800);
+    await p.getByText('تسجيل جديد').click();
+    await sleep(500);
+    await p.getByPlaceholder('مثل: أحمد محمد عبد الله').fill(name);
+    await p.getByText('التالي', { exact: true }).click();
+    await p.getByText('ضع وجه الهوية داخل الإطار').or(p.getByText('ثبّت يدك… جارٍ الالتقاط')).first().waitFor({ timeout: 8000 });
+    await p.screenshot({ path: path.join(out, '70-camera-live.png') });
+    // الالتقاط التلقائي دون أي ضغط
+    await p.getByText('هل الصورة واضحة؟').waitFor({ timeout: 25000 });
+    await shot(p, '71-camera-auto-captured');
+    await browser.close();
+  },
+  async register(browser) {
+    const name = 'عدنان عبد قاسم';
+    const photo = path.join(out, 'card-photo.jpg');
+    await makeCardPhoto(browser, name, photo);
+    const p = await newPage(browser);
+    await p.goto(base);
+    await sleep(2800);
+    await p.getByText('تسجيل جديد').click();
+    await sleep(600);
+    await p.getByPlaceholder('مثل: أحمد محمد عبد الله').fill('عدنان عبد');
+    await sleep(400);
+    await shot(p, '60-reg-name-suggest');
+    await p.getByText(name, { exact: true }).click();
+    await p.getByText('التالي', { exact: true }).click();
+    await sleep(1200);
+    await shot(p, '61-reg-camera');
+    const chooser = p.waitForEvent('filechooser', { timeout: 8000 });
+    await p.getByText('اختر صورة الهوية من المعرض').or(p.getByLabel('اختيار من المعرض')).first().click();
+    await (await chooser).setFiles(photo);
+    await p.getByText('هل الصورة واضحة؟').waitFor({ timeout: 15000 });
+    await shot(p, '62-reg-preview');
+    await p.getByText('نعم، واضحة — تابع').click();
+    await p.getByText('في الهوية', { exact: true }).waitFor({ timeout: 15000 });
+    await shot(p, '63-reg-verify');
+    await p.getByText('التالي: رقمك والرمز السري').click();
+    await sleep(800);
+    await p.getByPlaceholder('07XXXXXXXXX').fill('07719998877');
+    await p.getByLabel('أدخل الرمز السري').first().fill('258147');
+    await sleep(500);
+    await p.getByLabel('أدخل الرمز السري').first().fill('258147');
+    await sleep(300);
+    await shot(p, '64-reg-credentials');
+    await p.waitForURL((u) => !u.pathname.includes('credentials'), { timeout: 10000 });
+    await sleep(1500);
+    await shot(p, '65-reg-done');
+  },
   async welcome(browser) {
     const p = await newPage(browser);
     await p.goto(base);

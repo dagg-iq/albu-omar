@@ -13,7 +13,7 @@ import {
 } from './model';
 import {
   BackendError, type Backend, type ChangeTopic, type EventDraft, type MemberInput, type PostInput, type PublishParticipant,
-  type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type Session,
+  type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type IdReadResult, type Session,
 } from './backend';
 
 /**
@@ -23,6 +23,7 @@ import {
  */
 
 export interface MockState {
+  pushTokens?: { profileId: string; token: string; platform: 'android' | 'ios' | 'web'; at: string }[];
   members: Member[];
   profiles: Profile[];
   pins: Record<string, string>;
@@ -313,8 +314,9 @@ export class MockBackend implements Backend {
   }
 
   // ── أدوات داخلية
-  private async wait() {
-    if (this.latency) await new Promise((res) => setTimeout(res, this.latency));
+  private async wait(ms?: number) {
+    const d = this.latency ? (ms ?? this.latency) : 0;
+    if (d) await new Promise((res) => setTimeout(res, d));
   }
   private ts() {
     return new Date(this.now()).toISOString();
@@ -394,6 +396,19 @@ export class MockBackend implements Backend {
   async signOut() {
     this.st.sessionId = null;
     this.emit('profiles');
+  }
+  /** محاكاة: لا قراءة حقيقية بلا خادم. تعيد الاسم المكتوب كأنه مقروء، وتعلّم النتيجة «تجريبية». */
+  async readIdCard(image: string, opts?: { demoName?: string }): Promise<IdReadResult> {
+    await this.wait(900);
+    if (!image) return { isIdCard: false, card: null, faceBox: null, simulated: true };
+    const t = (opts?.demoName ?? '').trim().split(/\s+/).filter(Boolean);
+    const card = t.length >= 3 ? { first: t[0]!, father: t[1]!, grandfather: t[2]!, surname: t.slice(3).join(' ') || undefined } : null;
+    return { isIdCard: true, card, faceBox: null, simulated: true };
+  }
+  async registerPushToken(token: string, platform: 'android' | 'ios' | 'web') {
+    await this.wait();
+    const p = this.me();
+    this.st.pushTokens = [...(this.st.pushTokens ?? []).filter((x) => x.token !== token), { profileId: p.id, token, platform, at: this.ts() }];
   }
   async register(input: RegistrationInput): Promise<RegistrationResult> {
     await this.wait();

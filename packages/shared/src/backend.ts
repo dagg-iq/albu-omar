@@ -70,6 +70,18 @@ export interface RegistrationInput {
   faceImage: string | null;
 }
 
+/** نتيجة قراءة الهوية بالذكاء الاصطناعي (دالة id-read على الخادم) */
+export interface IdReadResult {
+  /** هل الصورة هوية وطنية عراقية (الوجه الأمامي)؟ */
+  isIdCard: boolean;
+  /** الحقول المقروءة، أو null إن تعذّرت القراءة */
+  card: IdCardFields | null;
+  /** مربع الوجه بالبكسل داخل الصورة المرسلة، إن وُجد */
+  faceBox: { x: number; y: number; w: number; h: number } | null;
+  /** صحيح في الوضع التجريبي فقط: القراءة محاكاة لا حقيقية */
+  simulated?: boolean;
+}
+
 export interface RegistrationResult {
   profile: Profile;
   verification: IdVerification;
@@ -104,7 +116,11 @@ export interface Backend {
   session(): Promise<Session | null>;
   signIn(phone: string, pin: string): Promise<Session>;
   signOut(): Promise<void>;
+  /** قراءة صورة الهوية (data URL بصيغة JPEG). لا يحتاج جلسة. demoName للوضع التجريبي فقط ويُتجاهَل على الخادم. */
+  readIdCard(image: string, opts?: { demoName?: string }): Promise<IdReadResult>;
   register(input: RegistrationInput): Promise<RegistrationResult>;
+  /** تسجيل رمز الإشعارات للجهاز الحالي */
+  registerPushToken(token: string, platform: 'android' | 'ios' | 'web'): Promise<void>;
   /** حالة طلب التسجيل للمستخدم الحالي (حتى قبل الموافقة) */
   myVerification(): Promise<IdVerification | null>;
   changePin(oldPin: string, newPin: string): Promise<void>;

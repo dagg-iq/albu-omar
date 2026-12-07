@@ -5,11 +5,12 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, TextInput, View } from 'react-native';
+import { FlatList, Pressable, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { KeyboardView, PressScale, tap } from '@/components/motion';
 import { Sheet, SheetItem } from '@/components/sheet';
+import { VoiceBubble, VoiceRecorder } from '@/components/voice';
 import { Avatar, Header, IconButton, Loading, Row, T } from '@/components/ui';
 import { api } from '@/lib/backend';
 import { Alert } from '@/lib/dialog';
@@ -35,6 +36,7 @@ export default function Conversation() {
   const [reply, setReply] = useState<ChatMessage | null>(null);
   const [menu, setMenu] = useState<ChatMessage | null>(null);
   const [sending, setSending] = useState(false);
+  const [recording, setRecording] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   const people = useMemo(() => new Map((dir.data ?? []).map((d) => [d.id, d])), [dir.data]);
@@ -44,7 +46,7 @@ export default function Conversation() {
 
   const readOnly = !!cv?.readOnly && !isStaff(me.profile.role);
 
-  const send = async (input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null }) => {
+  const send = async (input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null; durationMs?: number | null }) => {
     setSending(true);
     try {
       await api().sendMessage(id, { ...input, replyToId: reply?.id ?? null });
@@ -61,9 +63,10 @@ export default function Conversation() {
   const pickImage = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (r.canceled || !r.assets[0]) return;
-    // تصغير قبل الإرسال (أسرع وأوفر)
-    const small = await ImageManipulator.manipulateAsync(r.assets[0].uri, [{ resize: { width: 1280 } }], { compress: 0.75, format: ImageManipulator.SaveFormat.JPEG, base64: Platform.OS === 'web' });
-    send({ body: '', kind: 'image', mediaUrl: small.base64 ? `data:image/jpeg;base64,${small.base64}` : small.uri });
+    // تصغير قبل الإرسال (أسرع وأوفر)، وdata URL يرفعه الخادم إلى تخزين المحادثة الخاص
+    const small = await ImageManipulator.manipulateAsync(r.assets[0].uri, [{ resize: { width: 1280 } }], { compress: 0.75, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+    if (!small.base64) return toast({ title: 'تعذّر تجهيز الصورة', tone: 'error' });
+    send({ body: '', kind: 'image', mediaUrl: `data:image/jpeg;base64,${small.base64}` });
   };
 
   const title = cv?.title ?? 'المحادثة';
@@ -104,11 +107,17 @@ export default function Conversation() {
             <Row style={{ backgroundColor: c.soft, borderRadius: 12, padding: 8 }}>
               <View style={{ flex: 1 }}>
                 <T size={12} weight="bold" color={c.accent}>ردّ على {people.get(reply.senderId)?.displayName.split(' ')[0] ?? ''}</T>
-                <T size={13} lines={1} dim>{reply.kind === 'image' ? '📷 صورة' : reply.body}</T>
+                <T size={13} lines={1} dim>{preview(reply)}</T>
               </View>
               <Pressable onPress={() => setReply(null)} hitSlop={10}><Icon name="close" size={18} color={c.ink2} /></Pressable>
             </Row>
           ) : null}
+          {recording ? (
+            <VoiceRecorder
+              onCancel={() => setRecording(false)}
+              onSend={(url, ms) => { setRecording(false); send({ body: '', kind: 'voice', mediaUrl: url, durationMs: ms }); }}
+            />
+          ) : (
           <Row gap={8} style={{ alignItems: 'flex-end' }}>
             <IconButton name="image" label="إرسال صورة" onPress={pickImage} size={44} />
             <TextInput
@@ -121,11 +130,19 @@ export default function Conversation() {
               maxLength={4000}
               style={{ flex: 1, minHeight: 44, maxHeight: 130, borderRadius: 22, backgroundColor: c.bg, borderWidth: 1, borderColor: c.line, paddingHorizontal: 16, paddingVertical: 10, fontFamily: fonts.regular, fontSize: 16, color: c.ink, writingDirection: 'rtl', textAlign: 'right' }}
             />
-            <PressScale onPress={() => text.trim() && send({ body: text })} disabled={sending || !text.trim()} accessibilityLabel="إرسال" accessibilityRole="button"
-              style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? c.accent : c.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="send" size={20} color={text.trim() ? c.accentInk : c.ink3} />
-            </PressScale>
+            {text.trim() ? (
+              <PressScale onPress={() => send({ body: text })} disabled={sending} accessibilityLabel="إرسال" accessibilityRole="button"
+                style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="send" size={20} color={c.accentInk} />
+              </PressScale>
+            ) : (
+              <PressScale onPress={() => setRecording(true)} disabled={sending} accessibilityLabel="تسجيل رسالة صوتية" accessibilityRole="button"
+                style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="mic" size={20} color={c.accentInk} />
+              </PressScale>
+            )}
           </Row>
+          )}
         </View>
       )}
 
@@ -176,12 +193,14 @@ function Bubble({ m, mine, showName, sender, replyTo, myId, onLong, onReact }: {
           ) : null}
           {replyTo ? (
             <View style={{ borderRightWidth: 3, borderRightColor: mine ? c.heroInk2 : c.accent, paddingRight: 8, marginVertical: 4, opacity: 0.85 }}>
-              <T size={12} color={mine ? c.bubbleMineInk : c.ink2} lines={2}>{replyTo.kind === 'image' ? '📷 صورة' : replyTo.body}</T>
+              <T size={12} color={mine ? c.bubbleMineInk : c.ink2} lines={2}>{preview(replyTo)}</T>
             </View>
           ) : null}
           {deleted ? <T size={14} color={mine ? c.bubbleMineInk : c.ink3} style={{ fontStyle: 'italic' }}>حُذفت هذه الرسالة</T>
             : m.kind === 'image' && m.mediaUrl ? (
               <Image source={{ uri: m.mediaUrl }} style={{ width: 220, height: 220, borderRadius: 14 }} contentFit="cover" />
+            ) : m.kind === 'voice' && m.mediaUrl ? (
+              <VoiceBubble url={m.mediaUrl} durationMs={m.durationMs} mine={mine} />
             ) : <T size={15} color={mine ? c.bubbleMineInk : c.ink} selectable>{m.body}</T>}
           <T size={10} color={mine ? 'rgba(255,255,255,0.7)' : c.ink3} style={{ alignSelf: 'flex-start', paddingHorizontal: m.kind === 'image' ? 8 : 0 }}>{clock(m.createdAt)}</T>
         </Pressable>
@@ -198,4 +217,8 @@ function Bubble({ m, mine, showName, sender, replyTo, myId, onLong, onReact }: {
       </View>
     </View>
   );
+}
+
+function preview(m: ChatMessage) {
+  return m.kind === 'image' ? '📷 صورة' : m.kind === 'voice' ? '🎤 رسالة صوتية' : m.body;
 }

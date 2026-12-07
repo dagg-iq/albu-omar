@@ -1,6 +1,7 @@
 # يرفع قاعدة البيانات (migrations) ودوال الخادم إلى Supabase ويضبط أسرارها — بلا حاسوب ولا طرفية.
-# المتغير: SUPABASE_PROJECT_REF. الأسرار: SUPABASE_ACCESS_TOKEN، SUPABASE_DB_PASSWORD،
-#   GEMINI_API_KEY (قراءة الهوية)، FCM_SERVICE_ACCOUNT (الإشعارات)، PUSH_WEBHOOK_SECRET
+# المتغير: SUPABASE_PROJECT_REF. الأسرار: SUPABASE_ACCESS_TOKEN، SUPABASE_DB_PASSWORD، SUPABASE_DB_URL،
+#   PUSH_WEBHOOK_SECRET، وGEMINI_API_KEY (قراءة الهوية)، FCM_SERVICE_ACCOUNT (أندرويد)، VAPID_* (آيفون)، CRON_SECRET
+# وأول مرة فقط: SUPABASE_SERVICE_ROLE_KEY + FIRST_ADMIN_PHONE + FIRST_ADMIN_PIN لإنشاء حساب المدير الأول.
 # يعمل تلقائياً عند تعديل supabase/ على main، أو يدوياً من Actions ← Deploy Supabase ← Run workflow.
 name: Deploy Supabase
 on:
@@ -53,10 +54,14 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
           PUSH_WEBHOOK_SECRET: ${{ secrets.PUSH_WEBHOOK_SECRET }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           # نكتب فقط الموجود (الفارغ لا يمسح القيم القديمة)
           : > secrets.env
-          for k in GEMINI_API_KEY GEMINI_MODEL FCM_SERVICE_ACCOUNT PUSH_WEBHOOK_SECRET; do
+          for k in GEMINI_API_KEY GEMINI_MODEL FCM_SERVICE_ACCOUNT PUSH_WEBHOOK_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT CRON_SECRET; do
             v="${!k}"
             if [ -n "$v" ]; then
               one=$(printf '%s' "$v" | tr -d '\n\r')
@@ -75,3 +80,42 @@ jobs:
             echo "== $name"
             supabase functions deploy "$name" --project-ref "$PROJECT_REF"
           done
+
+      # ── بلا طرفية: قائمة البالغين، ربط الإشعارات بالقاعدة، والمدير الأول (كلها آمنة لإعادة التشغيل)
+      - name: Roster + push link
+        if: steps.check.outputs.ok == 'true'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PUSH_WEBHOOK_SECRET: ${{ secrets.PUSH_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "::warning::أضف SUPABASE_DB_URL لتحميل قائمة البالغين وربط الإشعارات تلقائياً."; exit 0; fi
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/seed.sql
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c "analyze;"
+          echo "✓ قائمة البالغين"
+          if [ -n "$PUSH_WEBHOOK_SECRET" ]; then
+            psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -v url="https://$PROJECT_REF.supabase.co/functions/v1/push" -v secret="$PUSH_WEBHOOK_SECRET" <<'SQL'
+          insert into private.settings (key, value) values ('push_url', :'url'), ('push_secret', :'secret')
+          on conflict (key) do update set value = excluded.value;
+          SQL
+            echo "✓ ربط الإشعارات"
+          fi
+      - name: First admin account
+        if: steps.check.outputs.ok == 'true'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PHONE: ${{ secrets.FIRST_ADMIN_PHONE }}
+          PIN: ${{ secrets.FIRST_ADMIN_PIN }}
+          NAME: ${{ vars.FIRST_ADMIN_NAME }}
+        run: |
+          if [ -z "$SERVICE_KEY" ] || [ -z "$PHONE" ] || [ -z "$PIN" ] || [ -z "$DB_URL" ]; then echo "تخطّي (لا أسرار للمدير الأول)"; exit 0; fi
+          BODY=$(PHONE="$PHONE" PIN="$PIN" node -e 'process.stdout.write(JSON.stringify({email: process.env.PHONE + "@albuomar.local", password: "albuomar-pin:" + process.env.PIN, email_confirm: true}))')
+          code=$(curl -s -o /tmp/r.json -w '%{http_code}' -X POST "https://$PROJECT_REF.supabase.co/auth/v1/admin/users" \
+            -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" -H 'content-type: application/json' -d "$BODY")
+          echo "auth: $code"
+          { [ "$code" = "200" ] || [ "$code" = "201" ] || [ "$code" = "422" ]; } || { echo "::error::تعذّر إنشاء حساب المدير ($code)"; exit 1; }
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -v phone="$PHONE" -v name="${NAME:-مسؤول التطبيق}" <<'SQL'
+          update public.profiles set role = 'admin', status = 'approved', display_name = :'name'
+          where phone = :'phone' and role = 'member';
+          SQL
+          echo "✓ المدير الأول جاهز — احذف السر FIRST_ADMIN_PIN الآن (والرمز يُغيَّر من التطبيق)."

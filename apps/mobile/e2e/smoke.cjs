@@ -68,6 +68,26 @@ async function makeCardVideo(browser, name, file) {
 }
 
 const steps = {
+  async voice() {
+    // ميكروفون مزيّف من Chromium: تسجيل ثانيتين ← إرسال ← فقاعة صوتية ← تشغيل
+    const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+    const p = await newPage(browser);
+    await p.context().grantPermissions(['microphone']);
+    await login(p, 'فرد');
+    await p.goto(`${base}/chat/c_tribe`);
+    await sleep(2800);
+    await p.getByLabel('تسجيل رسالة صوتية').click();
+    await p.getByText('جارٍ التسجيل…').waitFor({ timeout: 8000 });
+    await sleep(2200);
+    await p.screenshot({ path: path.join(out, '72-voice-recording.png') });
+    await p.getByLabel('إرسال الرسالة الصوتية').click();
+    const bubble = p.getByLabel('تشغيل الرسالة الصوتية').last();
+    await bubble.waitFor({ timeout: 10000 });
+    await bubble.click();
+    await sleep(1200);
+    await shot(p, '73-voice-sent');
+    await browser.close();
+  },
   async camera() {
     const name = 'جمال عبد قاسم';
     const video = path.resolve(out, 'card-video.y4m');

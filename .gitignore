@@ -16,3 +16,5 @@ ios/
 supabase/.temp/
 supabase/.branches/
 hosting/
+apps/mobile/e2e/shots/
+dist/

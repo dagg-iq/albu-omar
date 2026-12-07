@@ -1,0 +1,78 @@
+{
+  "expo": {
+    "name": "البو عمر",
+    "slug": "albuomar",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "albuomar",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F6F3EC",
+    "runtimeVersion": { "policy": "fingerprint" },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "ios": {
+      "bundleIdentifier": "iq.albuomar.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "iq.albuomar.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F4C3A",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.USE_BIOMETRIC"
+      ]
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png",
+      "name": "البو عمر",
+      "shortName": "البو عمر",
+      "lang": "ar",
+      "dir": "rtl",
+      "themeColor": "#0F4C3A",
+      "backgroundColor": "#F6F3EC"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6F3EC",
+          "image": "./assets/images/splash-blank.png",
+          "imageWidth": 120,
+          "dark": { "backgroundColor": "#0E0E0C", "image": "./assets/images/splash-blank.png" }
+        }
+      ],
+      ["expo-localization", { "supportsRTL": true, "forcesRTL": true }],
+      ["expo-notifications", { "icon": "./assets/images/android-icon-monochrome.png", "color": "#0F4C3A" }],
+      ["expo-camera", { "cameraPermission": "يحتاج البو عمر الكاميرا لتصوير هويتك عند التسجيل ولإرسال الصور في الدردشة.", "recordAudioAndroid": false }],
+      ["expo-image-picker", { "photosPermission": "يحتاج البو عمر الوصول لصورك لإرسالها في الدردشة أو لتغيير صورتك.", "cameraPermission": "يحتاج البو عمر الكاميرا لتصوير هويتك وإرسال الصور." }],
+      ["expo-audio", { "microphonePermission": "يحتاج البو عمر الميكروفون لإرسال الرسائل الصوتية." }],
+      ["expo-local-authentication", { "faceIDPermission": "لفتح التطبيق ببصمة الوجه." }],
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-sharing",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {}
+    }
+  }
+}

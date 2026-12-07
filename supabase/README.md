@@ -78,7 +78,7 @@ npx -y deno test supabase/functions/_shared/id-card_test.ts      # تحقق نا
 4. **الأسرار** (كلها اختيارية عدا سر push):
    ```bash
    npx supabase secrets set PUSH_WEBHOOK_SECRET=<نص عشوائي طويل>
-   npx supabase secrets set GEMINI_API_KEY=<مفتاح Google AI Studio> GEMINI_MODEL=gemini-2.5-flash   # بلا مفتاح: مراجعة يدوية
+   npx supabase secrets set GEMINI_API_KEY=<مفتاح Google AI Studio>   # بلا مفتاح: مراجعة يدوية. النموذج افتراضياً gemini-flash-latest (يتبع أحدث Flash)، ويمكن تثبيت غيره بـ GEMINI_MODEL
    npx supabase secrets set FCM_SERVICE_ACCOUNT="$(cat firebase-service-account.json)"            # إشعارات أندرويد
    npx web-push generate-vapid-keys                                                                  # مرة واحدة
    npx supabase secrets set VAPID_PUBLIC_KEY=<…> VAPID_PRIVATE_KEY=<…> VAPID_SUBJECT=mailto:<بريد>  # إشعارات الآيفون (PWA)

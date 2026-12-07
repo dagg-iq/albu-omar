@@ -1,5 +1,5 @@
 // deno test supabase/functions/_shared/id-card_test.ts
-import { cleanName, decodeImage, jpegSize, parseCardResponse } from './id-card.ts';
+import { cleanName, decodeImage, DEFAULT_MODEL, jpegSize, modelChain, parseCardResponse, parseModelJson } from './id-card.ts';
 
 function assertEquals(a: unknown, b: unknown) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} !== ${JSON.stringify(b)}`);
@@ -37,4 +37,18 @@ Deno.test('decodeImage', () => {
   assertEquals(decodeImage(`data:image/jpeg;base64,${b64}`)?.length, jpeg.length);
   assertEquals(decodeImage(btoa('not a jpeg')), null);
   assertEquals(decodeImage(123), null);
+});
+
+Deno.test('رد النموذج: JSON خام أو داخل ```json، وغير ذلك null', () => {
+  assertEquals(parseModelJson('{"is_id_card":true}'), { is_id_card: true });
+  assertEquals(parseModelJson('```json\n{"a":1}\n```'), { a: 1 });
+  assertEquals(parseModelJson('ليس JSON'), null);
+  assertEquals(parseModelJson(undefined), null);
+});
+
+Deno.test('النماذج: المضبوط أولاً ثم الاسم الثابت احتياطاً', () => {
+  assertEquals(modelChain(undefined), [DEFAULT_MODEL]);
+  assertEquals(modelChain('  '), [DEFAULT_MODEL]);
+  assertEquals(modelChain('gemini-x-flash'), ['gemini-x-flash', DEFAULT_MODEL]);
+  assertEquals(modelChain(DEFAULT_MODEL), [DEFAULT_MODEL]);
 });

@@ -78,30 +78,66 @@ const SCHEMA = {
   required: ['is_id_card', 'first', 'father', 'grandfather'],
 };
 
-/** يستدعي Gemini (المفتاح من السر GEMINI_API_KEY، والنموذج من GEMINI_MODEL) */
-export async function readWithGemini(jpeg: Uint8Array, key: string): Promise<IdRead> {
-  const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-  let bin = '';
-  for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
+/** النموذج الافتراضي: اسم Google الثابت لأحدث Flash — لا يتوقف حين تُسحب نسخة قديمة (سُحب gemini-2.5-flash في ١ ديسمبر ٢٠٢٦) */
+export const DEFAULT_MODEL = 'gemini-flash-latest';
+
+/** نص الرد ← JSON (يتحمل غلاف ```json إن أعاده النموذج) */
+export function parseModelJson(text: string | undefined): unknown {
+  if (!text) return null;
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(t);
+  } catch {
+    return null;
+  }
+}
+
+/** النماذج بالترتيب: المضبوط في GEMINI_MODEL ثم الاسم الثابت احتياطاً */
+export function modelChain(configured: string | undefined): string[] {
+  const first = configured?.trim();
+  return [...new Set([first || DEFAULT_MODEL, DEFAULT_MODEL])];
+}
+
+class ModelGone extends Error {}
+
+async function callGemini(model: string, b64: string, key: string): Promise<unknown> {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: btoa(bin) } }, { text: PROMPT }] }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 512 },
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: PROMPT }] }],
+      // بلا إعداد «تفكير»: حقوله تختلف بين أجيال النماذج (thinkingBudget/thinkingLevel) وقد تُرفض.
+      // التفكير يُحسب من حد الإخراج، فالحد واسع حتى لا ينقطع JSON.
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 8192 },
     }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(40_000),
   });
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (res.status === 404) throw new ModelGone(`Gemini ${model} غير متاح`);
+  if (!res.ok) throw new Error(`Gemini ${model} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const out = await res.json();
-  const text: string | undefined = out?.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => typeof p.text === 'string')?.text;
-  let parsed: unknown = null;
-  try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    parsed = null;
+  const text: string | undefined = out?.candidates?.[0]?.content?.parts
+    ?.filter((p: { text?: string; thought?: boolean }) => typeof p.text === 'string' && !p.thought)
+    .map((p: { text: string }) => p.text)
+    .join('');
+  return parseModelJson(text);
+}
+
+/** يستدعي Gemini (المفتاح من السر GEMINI_API_KEY، والنموذج من GEMINI_MODEL أو الافتراضي) */
+export async function readWithGemini(jpeg: Uint8Array, key: string): Promise<IdRead> {
+  let bin = '';
+  for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
+  const b64 = btoa(bin);
+  let lastError: unknown = null;
+  for (const model of modelChain(Deno.env.get('GEMINI_MODEL'))) {
+    try {
+      return parseCardResponse(await callGemini(model, b64, key), jpegSize(jpeg));
+    } catch (e) {
+      lastError = e;
+      if (!(e instanceof ModelGone)) break; // خطأ آخر (مفتاح، حصة، مهلة): لا داعي لتجربة نموذج آخر
+      console.error(String(e));
+    }
   }
-  return parseCardResponse(parsed, jpegSize(jpeg));
+  throw lastError;
 }
 
 /** data URL أو base64 خام ← بايتات JPEG (أو null) */

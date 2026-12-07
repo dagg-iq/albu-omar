@@ -1,0 +1,42 @@
+# إعدادات Supabase CLI للمشروع (supabase link / db push / functions deploy) — انظر supabase/README.md
+project_id = "albuomar"
+
+[api]
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+major_version = 16
+
+[auth]
+site_url = "https://albuomar.web.app"
+# الدخول برقم الهاتف + رمز من ٦ أرقام عبر بريد اصطناعي <07XXXXXXXXX>@albuomar.local (لا رسائل SMS ولا بريد حقيقي)
+enable_signup = true
+minimum_password_length = 6
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+
+[auth.email]
+enable_signup = true
+# البريد اصطناعي: لا تأكيد بالبريد
+enable_confirmations = false
+double_confirm_changes = false
+secure_password_change = false
+
+[auth.sms]
+enable_signup = false
+
+[auth.rate_limit]
+# محاولات الدخول/التسجيل لكل IP كل ٥ دقائق (يحمي الرمز السداسي من التخمين)
+sign_in_sign_ups = 30
+
+# الدوال التي تتحقق من الطلب بنفسها
+[functions.push]
+verify_jwt = false        # يحميها السر PUSH_WEBHOOK_SECRET (من مشغّل قاعدة البيانات)
+
+[functions.id-read]
+verify_jwt = false        # قبل إنشاء الحساب؛ محمية بحدّ الطلبات لكل IP
+
+[functions.admin-users]
+verify_jwt = false        # تتحقق من رمز الدخول ودور صاحب الطلب بنفسها (getCaller)

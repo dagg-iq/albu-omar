@@ -1,8 +1,9 @@
-# يُبقي مشروع Supabase المجاني نشطاً (يتوقف بعد ٧ أيام بلا نشاط)
+# مهمة يومية: يُبقي مشروع Supabase المجاني نشطاً (يتوقف بعد ٧ أيام بلا نشاط)، ويحذف الملفات المنتهية،
+# وينبّه الشيخ والمدير بإشعار إذا تجاوزت المساحة ٧٠٪ أو ٩٠٪ من الخطة المجانية.
 name: Supabase keepalive
 on:
   schedule:
-    - cron: '23 5 */3 * *'
+    - cron: '23 5 * * *'
   workflow_dispatch:
 jobs:
   ping:
@@ -15,11 +16,16 @@ jobs:
         run: |
           if [ -z "$SUPABASE_URL" ]; then echo "SUPABASE_URL not set"; exit 0; fi
           curl -s "$SUPABASE_URL/rest/v1/" -H "apikey: $SUPABASE_ANON_KEY" -o /dev/null -w "%{http_code}\n"
-      - name: Delete old ID images (if retention is set in the admin settings)
+      - name: Maintenance (expired files, deleted chat media, storage alert)
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$CRON_SECRET" ]; then echo "skip"; exit 0; fi
-          curl -s -X POST "$SUPABASE_URL/functions/v1/admin-users" -H "x-cron-secret: $CRON_SECRET" \
-            -H 'content-type: application/json' -d '{"action":"purge_id_cards"}' -w "\n%{http_code}\n"
+          code=$(curl -s -o out.json -w "%{http_code}" -X POST "$SUPABASE_URL/functions/v1/admin-users" -H "x-cron-secret: $CRON_SECRET" \
+            -H 'content-type: application/json' -d '{"action":"maintenance"}')
+          cat out.json; echo
+          if [ "$code" != "200" ]; then echo "::error::maintenance HTTP $code"; exit 1; fi
+          pct=$(jq -r '.usage.percent // 0' out.json)
+          echo "### المساحة: ${pct}% من الخطة المجانية" >> "$GITHUB_STEP_SUMMARY"
+          if awk "BEGIN{exit !($pct >= 70)}"; then echo "::warning::المساحة ${pct}% من الخطة المجانية"; fi

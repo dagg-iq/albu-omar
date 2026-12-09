@@ -1,7 +1,7 @@
-import { arDigits } from '@albuomar/shared';
+import { arDigits, MEDIA } from '@albuomar/shared';
 import {
-  RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
-  useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState,
+  AudioQuality, IOSOutputFormat, requestRecordingPermissionsAsync, setAudioModeAsync,
+  useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState, type RecordingOptions,
 } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
@@ -12,8 +12,46 @@ import { T } from '@/components/ui';
 import { Alert } from '@/lib/dialog';
 import { useTheme } from '@/lib/theme';
 
-/** أقصى طول للرسالة الصوتية */
-const MAX_MS = 120_000;
+/** أقصى طول للرسالة الصوتية: ٣ دقائق */
+const MAX_MS = MEDIA.voiceMaxMs;
+
+/** نوع التسجيل في المتصفح: AAC/mp4 حيث يُدعم (Safari الآيفون وChrome الحديث) — يُشغَّل على كل الأجهزة */
+function webMime(): string {
+  const MR = (globalThis as { MediaRecorder?: { isTypeSupported?: (t: string) => boolean } }).MediaRecorder;
+  return MR?.isTypeSupported?.('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+}
+
+/**
+ * صوت الكلام: AAC أحادي ~٢٤ ك.ب/ث (≈ ١٨٠ ك.ب للدقيقة) بصيغة m4a على أندرويد والآيفون —
+ * أصغر بكثير من الافتراضي، ويُشغَّل على كل الأجهزة (AMR القديم لا يعمل على الآيفون).
+ */
+const VOICE: RecordingOptions = {
+  extension: '.m4a',
+  sampleRate: 22050,
+  numberOfChannels: 1,
+  bitRate: MEDIA.voiceBitRate,
+  android: { extension: '.m4a', outputFormat: 'mpeg4', audioEncoder: 'aac', sampleRate: 22050 },
+  ios: { extension: '.m4a', outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.LOW, sampleRate: 22050 },
+  web: { mimeType: Platform.OS === 'web' ? webMime() : 'audio/webm', bitsPerSecond: MEDIA.voiceBitRate },
+};
+
+/**
+ * ملف الرسالة الصوتية على الهاتف: يُنزَّل مرة واحدة ويُحفظ بمفتاح ثابت (مساره في التخزين)،
+ * فلا يُعاد تنزيله عند كل تشغيل. في المتصفح يحفظه عامل الخدمة.
+ */
+async function localAudio(url: string, key: string | null | undefined): Promise<string> {
+  if (Platform.OS === 'web' || !key) return url;
+  try {
+    const { Directory, File, Paths } = await import('expo-file-system');
+    const dir = new Directory(Paths.cache, 'voice');
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const f = new File(dir, key.replace(/[^\w.-]/g, '_'));
+    if (f.exists && (f.size ?? 0) > 0) return f.uri;
+    return (await File.downloadFileAsync(url, f, { idempotent: true })).uri;
+  } catch {
+    return url;
+  }
+}
 
 export function fmtDuration(ms: number | null | undefined): string {
   const s = Math.max(0, Math.round((ms ?? 0) / 1000));
@@ -39,11 +77,11 @@ async function toDataUrl(uri: string): Promise<string> {
 
 /**
  * شريط التسجيل: يبدأ فور ظهوره، مع مؤقت ونقطة حمراء نابضة، وحذف أو إرسال.
- * يتوقف تلقائياً عند دقيقتين ويُرسل.
+ * يتوقف تلقائياً عند ٣ دقائق ويُرسل.
  */
 export function VoiceRecorder({ onSend, onCancel }: { onSend: (dataUrl: string, durationMs: number) => void; onCancel: () => void }) {
   const { c, status } = useTheme();
-  const recorder = useAudioRecorder(RecordingPresets.LOW_QUALITY);
+  const recorder = useAudioRecorder(VOICE);
   const state = useAudioRecorderState(recorder, 200);
   const [ready, setReady] = useState(false);
   const done = useRef(false);
@@ -117,7 +155,7 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (dataUrl: string, 
 }
 
 /** فقاعة الرسالة الصوتية: تشغيل/إيقاف وشريط تقدم والمدة. الصوت لا يُحمَّل إلا عند أول تشغيل. */
-export function VoiceBubble({ url, durationMs, mine }: { url: string; durationMs: number | null; mine: boolean }) {
+export function VoiceBubble({ url, cacheKey, durationMs, mine }: { url: string; cacheKey?: string | null; durationMs: number | null; mine: boolean }) {
   const { c } = useTheme();
   const player = useAudioPlayer(null);
   const st = useAudioPlayerStatus(player);
@@ -134,7 +172,7 @@ export function VoiceBubble({ url, durationMs, mine }: { url: string; durationMs
   const toggle = async () => {
     if (!loaded.current) {
       await setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-      player.replace({ uri: url });
+      player.replace({ uri: await localAudio(url, cacheKey) });
       loaded.current = true;
     }
     if (st.playing) player.pause();

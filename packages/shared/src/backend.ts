@@ -2,7 +2,7 @@ import type { IdCardFields } from './types';
 import type {
   AppEvent, AppNotification, AppSettings, AuditEntry, ChatMessage, ConversationSummary, EventDue, EventMethod, EventMode,
   EventProgress, Expense, IdVerification, Member, MemberStatus, MyDueLine, PaymentClaim, PaymentMethod, PaymentRow, Post,
-  PostKind, Profile, Role,
+  PostKind, Profile, Role, StorageUsage,
 } from './model';
 import type { BranchKey } from './types';
 
@@ -68,6 +68,18 @@ export interface RegistrationInput {
   card: IdCardFields | null;
   cardImage: string | null;
   faceImage: string | null;
+  /** نسخة صغيرة من صورة الوجه للقوائم والدردشة (توفّر التنزيل) */
+  faceSmall?: string | null;
+}
+
+/** إرسال رسالة: mediaUrl للصورة الكاملة أو الصوت، thumbUrl لمعاينة الصورة (data URL) */
+export interface SendMessageInput {
+  body: string;
+  kind?: ChatMessage['kind'];
+  mediaUrl?: string | null;
+  thumbUrl?: string | null;
+  durationMs?: number | null;
+  replyToId?: string | null;
 }
 
 /** نتيجة قراءة الهوية بالذكاء الاصطناعي (دالة id-read على الخادم) */
@@ -108,6 +120,18 @@ export interface PostInput {
 
 /** حدث تغيير عام (يعادل Realtime): الشاشات تعيد التحميل عند وصوله */
 export type ChangeTopic = 'members' | 'profiles' | 'events' | 'payments' | 'claims' | 'posts' | 'chat' | 'notifications' | 'verifications' | 'settings' | 'expenses';
+
+/**
+ * تفاصيل اختيارية للتغيير (للدردشة): بها تجلب الشاشة الرسالة الجديدة أو المتغيرة وحدها بدل إعادة تحميل المحادثة.
+ * بدونها: إعادة تحميل كاملة.
+ */
+export interface ChangeDetail {
+  conversationId?: string;
+  messageId?: string;
+  /** read: قراءة المحادثة (تتغير أعداد غير المقروء فقط) */
+  op?: 'insert' | 'update' | 'reaction' | 'read';
+}
+export type ChangeListener = (topic: ChangeTopic, detail?: ChangeDetail) => void;
 
 export interface Backend {
   readonly kind: 'mock' | 'supabase';
@@ -168,8 +192,9 @@ export interface Backend {
 
   // ── الدردشة
   listConversations(): Promise<ConversationSummary[]>;
-  listMessages(conversationId: string, before?: string): Promise<ChatMessage[]>;
-  sendMessage(conversationId: string, input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null; durationMs?: number | null; replyToId?: string | null }): Promise<ChatMessage>;
+  /** آخر ٦٠ رسالة (أو ما قبل before). after: الأحدث من لحظة فقط. ids: رسائل محددة (بعد تفاعل أو حذف) */
+  listMessages(conversationId: string, before?: string, more?: { after?: string; ids?: string[] }): Promise<ChatMessage[]>;
+  sendMessage(conversationId: string, input: SendMessageInput): Promise<ChatMessage>;
   deleteMessage(id: string): Promise<void>;
   react(messageId: string, emoji: string): Promise<void>;
   markRead(conversationId: string): Promise<void>;
@@ -193,7 +218,9 @@ export interface Backend {
   settings(): Promise<AppSettings>;
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   listAudit(): Promise<AuditEntry[]>;
+  /** استهلاك المساحة مقابل حدود الخطة المجانية (للشيخ والمدير) */
+  storageUsage(): Promise<StorageUsage>;
 
   /** الاشتراك في التغييرات (Realtime). يعيد دالة الإلغاء */
-  subscribe(listener: (topic: ChangeTopic) => void): () => void;
+  subscribe(listener: ChangeListener): () => void;
 }

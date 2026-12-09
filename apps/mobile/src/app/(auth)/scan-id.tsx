@@ -33,7 +33,7 @@ export default function ScanId() {
     setErr(null);
     try {
       const out = await processCapture(uri, guideFrac);
-      setReg({ ...out, read: null, faceImage: null });
+      setReg({ ...out, read: null, faceImage: null, faceSmall: null });
       setPhase('preview');
     } catch (e) {
       setErr(errorText(e));
@@ -52,7 +52,7 @@ export default function ScanId() {
       <Preview
         image={reg.cardImage}
         detected={reg.detected}
-        onRetake={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null }); setPhase('camera'); }}
+        onRetake={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null, faceSmall: null }); setPhase('camera'); }}
         onNext={() => router.push('/verify')}
       />
     );

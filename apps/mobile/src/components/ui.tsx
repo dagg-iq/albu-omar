@@ -1,8 +1,8 @@
-import { arDigits, radius } from '@albuomar/shared';
+import { arDigits, radius, smallAvatarUrl } from '@albuomar/shared';
 import { initials } from '@/lib/util';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
@@ -420,12 +420,20 @@ export function Field({ label, hint, ...props }: TextInputProps & { label?: stri
 }
 
 // ---------------------------------------------------------------- الصورة الشخصية
+/**
+ * الصورة الشخصية. حتى ٥٦ نقطة تُعرض النسخة الصغيرة (~١٠ ك.ب) — تتكرر في القوائم والدردشة لمئات الأشخاص —
+ * وما فوقها (صفحة الشخص) الكبيرة الواضحة. إن لم توجد الصغيرة (حساب قديم) تُعرض الكبيرة.
+ */
 export function Avatar({ name, url, size = 44, verified }: { name: string; url?: string | null; size?: number; verified?: boolean }) {
   const { c } = useTheme();
+  const small = size <= 56 ? smallAvatarUrl(url) : url ?? null;
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = small && failed !== small ? small : url;
   return (
     <View style={{ width: size, height: size }}>
-      {url ? (
-        <Image source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.soft }} contentFit="cover" />
+      {src ? (
+        <Image source={{ uri: src }} cachePolicy="disk" onError={() => { if (src === small && small !== url) setFailed(small); }}
+          style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.soft }} contentFit="cover" />
       ) : (
         <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.heroBg, alignItems: 'center', justifyContent: 'center' }}>
           <T weight="bold" size={Math.round(size * 0.38)} color={c.heroInk2}>{initials(name)}</T>

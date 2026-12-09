@@ -182,8 +182,13 @@ export interface ChatMessage {
   senderId: string;
   kind: MessageKind;
   body: string;
-  /** للصور والصوت */
+  /** للصور والصوت (للصورة: النسخة الكاملة، تُنزَّل عند فتحها فقط) */
   mediaUrl: string | null;
+  /** معاينة الصورة الصغيرة داخل الفقاعة (null = تُعرض الكاملة) */
+  thumbUrl?: string | null;
+  /** مفتاح ثابت للملف (مساره في التخزين): به يحفظ الهاتف الملف مرة واحدة، مهما تغيّر الرابط المؤقت */
+  mediaKey?: string | null;
+  thumbKey?: string | null;
   durationMs: number | null;
   replyToId: string | null;
   createdAt: string;
@@ -258,6 +263,22 @@ export interface AppSettings {
   showCollectedPercent: boolean;
   /** رقم هاتف التواصل مع المسؤول */
   contactPhone: string;
+  /** السماح بإرسال الصور في الدردشة (زر طوارئ لتوفير المساحة) */
+  chatImages: boolean;
+  /** حذف صور الدردشة ورسائلها الصوتية الأقدم من كذا شهراً (٠ = تبقى). النص يبقى دائماً */
+  chatMediaMonths: number;
+}
+
+/** استهلاك المساحة (للشيخ والمدير): قاعدة البيانات والملفات مقابل حدود الخطة المجانية */
+export interface StorageUsage {
+  dbBytes: number;
+  dbLimit: number;
+  filesBytes: number;
+  filesLimit: number;
+  /** حسب نوع الملفات: id-cards, avatars, chat, receipts */
+  buckets: { bucket: string; bytes: number; count: number }[];
+  /** أعلى النسبتين (٠–١٠٠) */
+  percent: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -267,6 +288,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reminderEveryDays: 7,
   showCollectedPercent: true,
   contactPhone: '',
+  chatImages: true,
+  chatMediaMonths: 0,
 };
 
 /** حالة مستحق واحد للعرض */

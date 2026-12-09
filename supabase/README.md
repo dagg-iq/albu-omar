@@ -108,9 +108,12 @@ npx -y deno test supabase/functions/_shared/id-card_test.ts      # تحقق نا
    import { SupabaseBackend } from '@albuomar/shared';
    const backend = new SupabaseBackend(createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, storage } }), { appVersion });
    ```
-9. **حذف صور الهويات بعد مدة** (إن ضُبط `idRetentionDays` > ٠ من الإعدادات): استدعاء يومي، مثلاً من GitHub Actions:
-   `curl -X POST https://<ref>.supabase.co/functions/v1/admin-users -H "x-cron-secret: $CRON_SECRET" -H 'content-type: application/json' -d '{"action":"purge_id_cards"}'`
-10. **النسخ الاحتياطي**: `pg_dump` يومي من سير عمل GitHub (القرار ٦) — رابط قاعدة البيانات سرّ في GitHub.
+9. **المهمة اليومية** (سير `keepalive.yml`): صور الهويات المنتهية (إن ضُبط `idRetentionDays`)، ووسائط الدردشة المنتهية (`chatMediaMonths`)
+   وملفات الرسائل المحذوفة (سلة `private.media_trash`)، وتنبيه المساحة عند ٧٠٪ و٩٠٪ (`storage_alert_check`):
+   `curl -X POST https://<ref>.supabase.co/functions/v1/admin-users -H "x-cron-secret: $CRON_SECRET" -H 'content-type: application/json' -d '{"action":"maintenance"}'`
+   - **الخطة المجانية** (migration ١٠): صورة الدردشة تُرفع بجانبها معاينة `….t.jpg`، والصورة الشخصية نسخة صغيرة `….s.jpg`؛
+     والتطبيق يجلب الرسائل الجديدة وحدها (`list_messages` بـ `p_after`/`p_ids`) ويفتح قناة Realtime واحدة.
+10. **النسخ الاحتياطي**: `pg_dump` أسبوعي (`backup.yml`)، وصور الهويات والصور الشخصية شهرياً (`backup-files.yml`) — مشفّرة كلها بـ `BACKUP_PASSPHRASE`.
 
 ## تنبيهات للمستقبل
 

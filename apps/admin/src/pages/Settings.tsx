@@ -1,4 +1,4 @@
-import { formatIQD, normalizePhone, ROUNDING_STEPS, type AppSettings } from '@albuomar/shared';
+import { arDigits, formatIQD, normalizePhone, ROUNDING_STEPS, type AppSettings } from '@albuomar/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { askConfirm } from '../components/dialog';
 import { Icon } from '../components/icons';
@@ -40,7 +40,16 @@ export default function Settings() {
   const set = <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => setS((x) => (x ? { ...x, [k]: v } : x));
   const dirty = JSON.stringify(s) !== JSON.stringify(q.data);
   const phoneBad = !!s.contactPhone && !normalizePhone(s.contactPhone);
-  const save = () => run(() => backend.updateSettings({ ...s, contactPhone: s.contactPhone ? normalizePhone(s.contactPhone) ?? s.contactPhone : '' }), 'حُفظت الإعدادات');
+  const save = async () => {
+    const was = q.data!.chatMediaMonths;
+    if (s.chatMediaMonths > 0 && (was === 0 || s.chatMediaMonths < was)) {
+      const ok = await askConfirm(`حذف صور الدردشة الأقدم من ${arDigits(s.chatMediaMonths)} شهراً؟`, {
+        detail: 'تُحذف نهائياً من التخزين في المهمة اليومية القادمة ولا يمكن استرجاعها. النص والمال لا يتأثران.', ok: 'نعم، احذفها', danger: true,
+      });
+      if (!ok) return;
+    }
+    await run(() => backend.updateSettings({ ...s, contactPhone: s.contactPhone ? normalizePhone(s.contactPhone) ?? s.contactPhone : '' }), 'حُفظت الإعدادات');
+  };
   const ro = !isAdmin;
 
   return (
@@ -48,7 +57,7 @@ export default function Settings() {
       <PageHead title="الإعدادات" sub={ro ? 'تعديل الإعدادات للشيخ والمدير فقط — تراها هنا للاطلاع.' : 'تُطبَّق على التطبيق واللوحة فور الحفظ.'}>
         {isAdmin ? <>
           <Btn onClick={() => setS(q.data!)} disabled={!dirty || busy}>تراجع</Btn>
-          <Btn className="primary" icon="check" busy={busy} disabled={!dirty || phoneBad} onClick={save}>حفظ الإعدادات</Btn>
+          <Btn className="primary" icon="check" busy={busy} disabled={!dirty || phoneBad} onClick={() => void save()}>حفظ الإعدادات</Btn>
         </> : null}
       </PageHead>
 
@@ -87,6 +96,20 @@ export default function Settings() {
           <input className="input" type="tel" dir="ltr" style={{ textAlign: 'right' }} value={s.contactPhone} disabled={ro} onChange={(e) => set('contactPhone', e.target.value)}
             aria-invalid={phoneBad} aria-label="هاتف التواصل" />
           {phoneBad ? <span className="field-error">رقم غير صحيح</span> : null}
+        </Row>
+      </section>
+
+      <section className="card">
+        <h2>الدردشة والمساحة</h2>
+        <Row title="إرسال الصور في الدردشة" desc="زر طوارئ لتوفير المساحة: عند إيقافه لا يستطيع أحد إرسال صورة جديدة. النص والرسائل الصوتية والصور السابقة تبقى كما هي.">
+          <Switch label="إرسال الصور" checked={s.chatImages} disabled={ro} onChange={(v) => set('chatImages', v)} />
+        </Row>
+        <Row title="حذف صور الدردشة القديمة" desc="تُحذف الصور والرسائل الصوتية الأقدم من كذا شهراً من التخزين (تبقى الرسالة مع عبارة «انتهت مدة الحفظ»). نص الرسائل لا يُحذف أبداً، ولا يمس المال. صفر = لا تُحذف.">
+          <span className="row tight">
+            <input className="input" type="number" min={0} max={120} style={{ width: 100 }} value={s.chatMediaMonths} disabled={ro} aria-label="أشهر حفظ صور الدردشة"
+              onChange={(e) => set('chatMediaMonths', Math.max(0, Math.min(120, Math.floor(Number(e.target.value) || 0))))} />
+            <span className="dim">{s.chatMediaMonths ? 'شهراً' : 'لا تُحذف'}</span>
+          </span>
         </Row>
       </section>
 

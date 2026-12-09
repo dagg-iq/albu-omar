@@ -88,6 +88,27 @@ const steps = {
     await shot(p, '73-voice-sent');
     await browser.close();
   },
+  async chatimage(browser) {
+    // صورة في الدردشة: كاملة + معاينة ← الفقاعة تعرض المعاينة ← الضغط يفتح العارض بالكاملة ← الإغلاق
+    const photo = path.join(out, 'chat-photo.jpg');
+    await makeCardPhoto(browser, 'صورة للدردشة', photo);
+    const p = await newPage(browser);
+    await login(p, 'فرد');
+    await p.goto(`${base}/chat/c_tribe`);
+    await sleep(2600);
+    const chooser = p.waitForEvent('filechooser', { timeout: 8000 });
+    await p.getByLabel('إرسال صورة').click();
+    await (await chooser).setFiles(photo);
+    const img = p.getByLabel('فتح الصورة').last();
+    await img.waitFor({ timeout: 15000 });
+    await shot(p, '74-chat-image');
+    await img.click();
+    await p.getByLabel('إغلاق الصورة').waitFor({ timeout: 8000 });
+    await sleep(600);
+    await shot(p, '75-chat-image-viewer');
+    await p.getByLabel('إغلاق', { exact: true }).click();
+    await p.getByLabel('إغلاق الصورة').waitFor({ state: 'detached', timeout: 5000 });
+  },
   async camera() {
     const name = 'جمال عبد قاسم';
     const video = path.resolve(out, 'card-video.y4m');

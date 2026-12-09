@@ -5,11 +5,12 @@ import {
   normalizePhone, pinProblem,
   type AppEvent, type AppNotification, type AppSettings, type AuditEntry, type ChatMessage, type ConversationSummary, type EventDue,
   type EventProgress, type Expense, type IdVerification, type Member, type MemberStatus, type MyDueLine, type PaymentClaim,
-  type PaymentRow, type Post, type Profile, type Role,
+  type PaymentRow, type Post, type Profile, type Role, type StorageUsage,
 } from './model';
+import { smallAvatarPath, thumbPath } from './media';
 import {
-  BackendError, type Backend, type ChangeTopic, type EventDraft, type IdReadResult, type MemberInput, type PostInput,
-  type PublishParticipant, type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type Session,
+  BackendError, type Backend, type ChangeDetail, type ChangeListener, type ChangeTopic, type EventDraft, type IdReadResult, type MemberInput, type PostInput,
+  type PublishParticipant, type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type SendMessageInput, type Session,
 } from './backend';
 
 /**
@@ -93,6 +94,7 @@ export const toPost = (r: Row): Post => ({
 });
 export const toMessage = (r: Row): ChatMessage => ({
   id: r.id, conversationId: r.conversation_id, senderId: r.sender_id, kind: r.kind, body: r.body ?? '', mediaUrl: r.media_url ?? null,
+  mediaKey: r.media_url ?? null, thumbKey: r.kind === 'image' && typeof r.media_url === 'string' ? thumbPath(r.media_url) : null,
   durationMs: r.duration_ms ?? null, replyToId: r.reply_to_id ?? null, createdAt: iso(r.created_at), editedAt: isoOrNull(r.edited_at),
   deletedAt: isoOrNull(r.deleted_at), reactions: (r.reactions ?? {}) as Record<string, string[]>,
 });
@@ -112,10 +114,15 @@ export const toAudit = (r: Row): AuditEntry => ({
 export const toSettings = (r: Row): AppSettings => ({
   defaultStep: num(r.default_step), autoApproveExact: !!r.auto_approve_exact, idRetentionDays: num(r.id_retention_days),
   reminderEveryDays: num(r.reminder_every_days), showCollectedPercent: !!r.show_collected_percent, contactPhone: r.contact_phone ?? '',
+  chatImages: r.chat_images ?? true, chatMediaMonths: num(r.chat_media_months),
 });
 
 const TOPICS = new Set<ChangeTopic>(['members', 'profiles', 'events', 'payments', 'claims', 'posts', 'chat', 'notifications', 'verifications', 'settings', 'expenses']);
-/** وسائط الدردشة الخاصة تُحفظ «chat:<المسار>» وتتحول عند القراءة إلى رابط مؤقت */
+/**
+ * وسائط الدردشة الخاصة تُحفظ «chat:<المسار>» وتتحول عند القراءة إلى رابط مؤقت.
+ * البادئة تحدد مكان الملف: عند الانتقال إلى Cloudflare R2 (إن زاد الحجم) تُكتب الجديدة «r2:<المسار>»
+ * وتُوقَّع عبر دالة خادم، والقديمة تبقى تعمل كما هي — فلا يمس الانتقال باقي التطبيق.
+ */
 const CHAT_PREFIX = 'chat:';
 
 function dataUrlBytes(s: string): { bytes: Uint8Array; type: string } | null {
@@ -133,13 +140,17 @@ export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
   private cached: { at: number; session: Session | null } | null = null;
   private lastReadToken: string | null = null;
-  private listeners = new Set<(t: ChangeTopic) => void>();
+  private listeners = new Set<ChangeListener>();
+  /** قناة Realtime واحدة مشتركة لكل الشاشات (كل قناة إضافية تضاعف رسائل البث المحسوبة من الحصة) */
+  private channel: RealtimeChannel | null = null;
+  /** روابط الوسائط المؤقتة المحفوظة: الرابط نفسه يُعاد ما دام صالحاً، فلا يعيد الهاتف أو المتصفح تنزيل الملف */
+  private signed = new Map<string, { url: string; until: number }>();
   private readonly appVersion: string | null;
   private readonly signedSeconds: number;
 
   constructor(private readonly sb: SupabaseClient, opts: SupabaseBackendOptions = {}) {
     this.appVersion = opts.appVersion ?? null;
-    this.signedSeconds = opts.signedUrlSeconds ?? 3600;
+    this.signedSeconds = opts.signedUrlSeconds ?? 6 * 3600;
     sb.auth.onAuthStateChange(() => {
       this.cached = null;
     });
@@ -178,6 +189,9 @@ export class SupabaseBackend implements Backend {
   }
   private emit(...topics: ChangeTopic[]) {
     for (const t of topics) for (const l of this.listeners) l(t);
+  }
+  private emitChat(detail: ChangeDetail) {
+    for (const l of this.listeners) l('chat', detail);
   }
   private async uid(): Promise<string | null> {
     const { data } = await this.sb.auth.getSession();
@@ -220,19 +234,52 @@ export class SupabaseBackend implements Backend {
     if (error) throw toBackendError(error);
     return path;
   }
-  /** صورة كـ data URL ← رفع إلى avatars/<uid>/… وإعادة الرابط العام. الروابط العادية تبقى كما هي */
-  private async avatarUrl(uid: string, image: string | null, name: string): Promise<string | null> {
+  /**
+   * صورة كـ data URL ← رفع إلى avatars/<uid>/… وإعادة الرابط العام. الروابط العادية تبقى كما هي.
+   * small: نسخة صغيرة تُرفع بجانبها باسم ….s.jpg (للقوائم والدردشة — smallAvatarUrl).
+   */
+  private async avatarUrl(uid: string, image: string | null, name: string, small?: string | null): Promise<string | null> {
     if (!image) return null;
     if (!image.startsWith('data:')) return image;
     const path = await this.upload('avatars', `${uid}/${name}-${rand()}.jpg`, image);
+    if (path && small?.startsWith('data:')) await this.upload('avatars', smallAvatarPath(path), small).catch(() => null);
     return path ? this.sb.storage.from('avatars').getPublicUrl(path).data.publicUrl : null;
   }
+  /** روابط مؤقتة لمسارات في حاوية الدردشة، مع إعادة استعمال الصالح منها (يبقى أكثر من ربع مدته) */
+  private async signPaths(paths: string[]): Promise<Map<string, string>> {
+    const now = Date.now();
+    const out = new Map<string, string>();
+    const need: string[] = [];
+    for (const p of new Set(paths)) {
+      const hit = this.signed.get(p);
+      if (hit && hit.until - now > (this.signedSeconds * 1000) / 4) out.set(p, hit.url);
+      else need.push(p);
+    }
+    if (need.length) {
+      const { data } = await this.sb.storage.from('chat').createSignedUrls(need, this.signedSeconds);
+      for (const d of data ?? []) {
+        if (!d.path || !d.signedUrl || d.error) continue;
+        out.set(d.path, d.signedUrl);
+        this.signed.set(d.path, { url: d.signedUrl, until: now + this.signedSeconds * 1000 });
+      }
+    }
+    return out;
+  }
   private async signChatMedia(msgs: ChatMessage[]): Promise<ChatMessage[]> {
-    const paths = msgs.map((m) => m.mediaUrl).filter((u): u is string => !!u && u.startsWith(CHAT_PREFIX)).map((u) => u.slice(CHAT_PREFIX.length));
+    const stored = (u: string | null | undefined): u is string => !!u && u.startsWith(CHAT_PREFIX);
+    const paths: string[] = [];
+    for (const m of msgs) {
+      if (!stored(m.mediaUrl)) continue;
+      paths.push(m.mediaUrl.slice(CHAT_PREFIX.length));
+      if (m.kind === 'image') paths.push(thumbPath(m.mediaUrl.slice(CHAT_PREFIX.length)));
+    }
     if (!paths.length) return msgs;
-    const { data } = await this.sb.storage.from('chat').createSignedUrls([...new Set(paths)], this.signedSeconds);
-    const urls = new Map((data ?? []).map((d) => [d.path ?? '', d.signedUrl]));
-    return msgs.map((m) => (m.mediaUrl?.startsWith(CHAT_PREFIX) ? { ...m, mediaUrl: urls.get(m.mediaUrl.slice(CHAT_PREFIX.length)) ?? null } : m));
+    const urls = await this.signPaths(paths);
+    return msgs.map((m) => {
+      if (!stored(m.mediaUrl)) return m;
+      const path = m.mediaUrl.slice(CHAT_PREFIX.length);
+      return { ...m, mediaUrl: urls.get(path) ?? null, thumbUrl: m.kind === 'image' ? urls.get(thumbPath(path)) ?? null : null };
+    });
   }
 
   // ── الجلسة
@@ -314,7 +361,7 @@ export class SupabaseBackend implements Backend {
     // الصور: الهوية في حاوية خاصة (للمسؤولين فقط)، والوجه صورة شخصية
     let cardKey: string | null = null;
     if (input.cardImage?.startsWith('data:')) cardKey = await this.upload('id-cards', `${uid}/card-${rand()}.jpg`, input.cardImage).catch(() => null);
-    const faceUrl = await this.avatarUrl(uid, input.faceImage, 'face').catch(() => null);
+    const faceUrl = await this.avatarUrl(uid, input.faceImage, 'face', input.faceSmall).catch(() => null);
     const r = await this.rpc<Row>('register_profile', {
       p_typed_name: input.typedName, p_face_url: faceUrl, p_card_key: cardKey, p_read_token: this.lastReadToken,
     });
@@ -514,36 +561,40 @@ export class SupabaseBackend implements Backend {
       createdAt: iso(r.created_at), last: byConv.get(r.id) ?? null, unread: num(r.unread), size: num(r.size),
     }));
   }
-  async listMessages(conversationId: string, before?: string) {
-    const rows = await this.rpc<Row[]>('list_messages', { p_conv: conversationId, p_before: before ?? null });
+  async listMessages(conversationId: string, before?: string, more?: { after?: string; ids?: string[] }) {
+    const rows = await this.rpc<Row[]>('list_messages', {
+      p_conv: conversationId, p_before: before ?? null, p_after: more?.after ?? null, p_ids: more?.ids ?? null,
+    });
     return this.signChatMedia(rows.map(toMessage));
   }
-  async sendMessage(conversationId: string, input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null; durationMs?: number | null; replyToId?: string | null }) {
+  async sendMessage(conversationId: string, input: SendMessageInput) {
     let media = input.mediaUrl ?? null;
     if (media?.startsWith('data:')) {
       const uid = await this.uid();
       const f = dataUrlBytes(media);
       const path = uid && f ? await this.upload('chat', `${conversationId}/${uid}/${rand()}.${extOf(f.type)}`, media) : null;
+      // المعاينة الصغيرة بجانب الصورة باسم ….t.jpg (تُشتق من المسار، فلا عمود جديد في القاعدة)
+      if (path && input.kind === 'image' && input.thumbUrl?.startsWith('data:')) await this.upload('chat', thumbPath(path), input.thumbUrl).catch(() => null);
       media = path ? CHAT_PREFIX + path : null;
     }
     const m = toMessage(await this.rpc<Row>('send_message', {
       p_conv: conversationId, p_body: input.body, p_kind: input.kind ?? 'text', p_media_url: media, p_duration_ms: input.durationMs ?? null,
       p_reply_to: input.replyToId ?? null,
     }));
-    this.emit('chat');
+    this.emitChat({ conversationId, messageId: m.id, op: 'insert' });
     return (await this.signChatMedia([m]))[0]!;
   }
   async deleteMessage(id: string) {
     await this.rpc('delete_message', { p_id: id });
-    this.emit('chat');
+    this.emitChat({ messageId: id, op: 'update' });
   }
   async react(messageId: string, emoji: string) {
     await this.rpc('react', { p_message: messageId, p_emoji: emoji });
-    this.emit('chat');
+    this.emitChat({ messageId, op: 'reaction' });
   }
   async markRead(conversationId: string) {
     await this.rpc('mark_read', { p_conv: conversationId });
-    this.emit('chat');
+    this.emitChat({ conversationId, op: 'read' });
   }
   async openDirect(profileId: string) {
     const id = await this.rpc<string>('open_direct', { p_profile: profileId });
@@ -616,25 +667,48 @@ export class SupabaseBackend implements Backend {
   async listAudit() {
     return (await this.rpc<Row[]>('list_audit')).map(toAudit);
   }
+  async storageUsage(): Promise<StorageUsage> {
+    const r = await this.rpc<Row>('storage_usage');
+    return {
+      dbBytes: num(r.dbBytes), dbLimit: num(r.dbLimit), filesBytes: num(r.filesBytes), filesLimit: num(r.filesLimit),
+      buckets: ((r.buckets ?? []) as Row[]).map((b) => ({ bucket: String(b.bucket), bytes: num(b.bytes), count: num(b.count) })),
+      percent: Number(r.percent ?? 0),
+    };
+  }
 
-  /** Realtime: نبضات change_ticks (بلا بيانات مالية) + الرسائل والإشعارات (تحميها RLS لكل مشترك) */
-  subscribe(listener: (topic: ChangeTopic) => void) {
+  /**
+   * Realtime: قناة واحدة مشتركة (تُفتح مع أول مستمع وتُغلق مع آخرهم): نبضات change_ticks (بلا بيانات مالية)
+   * + الرسائل والتفاعلات والإشعارات (تحميها RLS لكل مشترك). أحداث الدردشة تحمل معرّف الرسالة لتجلب الشاشة الجديد وحده.
+   */
+  subscribe(listener: ChangeListener) {
     this.listeners.add(listener);
-    const ch: RealtimeChannel = this.sb
-      .channel(`albuomar-${rand()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'change_ticks' }, (p) => {
-        const topic = (p.new as Row | null)?.topic as ChangeTopic | undefined;
-        if (!topic || !TOPICS.has(topic)) return;
-        if (topic === 'profiles') this.cached = null;
-        listener(topic);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => listener('chat'))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => listener('chat'))
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => listener('notifications'))
-      .subscribe();
+    if (!this.channel) {
+      const fan = (topic: ChangeTopic, detail?: ChangeDetail) => { for (const l of this.listeners) l(topic, detail); };
+      this.channel = this.sb
+        .channel(`albuomar-${rand()}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'change_ticks' }, (p) => {
+          const topic = (p.new as Row | null)?.topic as ChangeTopic | undefined;
+          if (!topic || !TOPICS.has(topic)) return;
+          if (topic === 'profiles') this.cached = null;
+          fan(topic);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (p) => {
+          const row = ((p.new && Object.keys(p.new).length ? p.new : p.old) ?? {}) as Row;
+          fan('chat', { conversationId: row.conversation_id, messageId: row.id, op: p.eventType === 'INSERT' ? 'insert' : 'update' });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, (p) => {
+          const row = ((p.new && Object.keys(p.new).length ? p.new : p.old) ?? {}) as Row;
+          fan('chat', { messageId: row.message_id, op: 'reaction' });
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => fan('notifications'))
+        .subscribe();
+    }
     return () => {
       this.listeners.delete(listener);
-      void this.sb.removeChannel(ch);
+      if (!this.listeners.size && this.channel) {
+        void this.sb.removeChannel(this.channel);
+        this.channel = null;
+      }
     };
   }
 }

@@ -25,7 +25,7 @@ apps/mobile          Expo SDK 57 + expo-router — كل الشاشات، e2e/smo
 apps/admin           React + Vite — e2e/smoke.mjs
 apps/site            صفحة التنزيل + download.json (يقرؤه التحديث داخل التطبيق)
 supabase/            migrations + RLS + دوال (id-read · push · admin-users) + tests/run.sh
-.github/workflows    ci · build-apk · create-signing-key · deploy-site · deploy-supabase · ota-update · backup · keepalive
+.github/workflows    ci · build-apk · create-signing-key · deploy-site · deploy-supabase · ota-update · backup · backup-files · keepalive
 brand/               الشعار والأيقونة ولوحة الهوية
 assets/fonts/        خط ثمانية
 system/              التخطيط ← اقرأه أولاً

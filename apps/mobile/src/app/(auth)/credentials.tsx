@@ -40,6 +40,7 @@ export default function Credentials() {
         card: r.read?.card ?? null,
         cardImage: r.cardImage,
         faceImage: r.faceImage,
+        faceSmall: r.faceSmall,
       });
       await refresh();
       resetReg();

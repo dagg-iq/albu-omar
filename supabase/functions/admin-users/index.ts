@@ -2,30 +2,73 @@
 // POST {action: 'reset_pin', profileId}                                ← {pin}   (المسؤولون)
 // POST {action: 'create_staff', phone, displayName, role, memberId?, pin?} ← {profileId, pin}   (الشيخ والمدير)
 // POST {action: 'purge_id_cards'}                                       ← {deleted}   (الشيخ والمدير، أو مهمة مجدولة بالسر CRON_SECRET)
+// POST {action: 'maintenance'}  ← المهمة اليومية (بالسر CRON_SECRET): صور الهويات المنتهية + وسائط الدردشة المنتهية والمحذوفة
+//                                  + تنبيه المساحة عند ٧٠٪ و٩٠٪ ← {idCards, chatExpired, chatFiles, usage}
 import { handler, HttpError, json } from '../_shared/cors.ts';
 import { normalizePhone, phoneToEmail, pinProblem, pinToPassword, randomPin } from '../_shared/pin.ts';
 import { admin, audit, getCaller, isManager, type Role } from '../_shared/supabase.ts';
 
 const ROLES: Role[] = ['owner', 'admin', 'treasurer', 'collector', 'member'];
 
+/** طلب من المهمة المجدولة (GitHub Actions) بالسر CRON_SECRET */
+function byCron(req: Request): boolean {
+  const cron = Deno.env.get('CRON_SECRET');
+  return !!cron && req.headers.get('x-cron-secret') === cron;
+}
+
+/** a/b/c.jpg ← a/b/c.t.jpg (معاينة صورة الدردشة — مثل thumbPath في packages/shared/src/media.ts) */
+function thumbPath(path: string): string {
+  const i = path.lastIndexOf('.');
+  const slash = path.lastIndexOf('/');
+  return i > slash ? `${path.slice(0, i)}.t${path.slice(i)}` : `${path}.t`;
+}
+
+/** صور الهويات التي تجاوزت مدة الحفظ (إن ضُبطت) */
+async function purgeIdCards(actor: string | null): Promise<number> {
+  const { data, error } = await admin.rpc('expired_id_cards');
+  if (error) throw error;
+  const rows = (data ?? []) as { id: string; card_key: string }[];
+  if (rows.length) {
+    const { error: rmError } = await admin.storage.from('id-cards').remove(rows.map((r) => r.card_key));
+    if (rmError) throw rmError;
+    await admin.rpc('forget_card_keys', { p_ids: rows.map((r) => r.id) });
+    await audit(actor, 'verification.purge', `حذف ${rows.length} صورة هوية بعد انتهاء مدة الحفظ`);
+  }
+  return rows.length;
+}
+
 Deno.serve(handler(async (req) => {
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
   const action = body.action;
 
   if (action === 'purge_id_cards') {
-    const cron = Deno.env.get('CRON_SECRET');
-    const byCron = !!cron && req.headers.get('x-cron-secret') === cron;
-    const caller = byCron ? null : await getCaller(req, { manager: true });
-    const { data, error } = await admin.rpc('expired_id_cards');
-    if (error) throw error;
-    const rows = (data ?? []) as { id: string; card_key: string }[];
-    if (rows.length) {
-      const { error: rmError } = await admin.storage.from('id-cards').remove(rows.map((r) => r.card_key));
+    const caller = byCron(req) ? null : await getCaller(req, { manager: true });
+    return json({ deleted: await purgeIdCards(caller?.id ?? null) });
+  }
+
+  if (action === 'maintenance') {
+    if (!byCron(req)) throw new HttpError(403, 'للمهمة المجدولة فقط', 'forbidden');
+    const idCards = await purgeIdCards(null);
+    // وسائط أقدم من المدة المضبوطة تُفصل عن رسائلها (فتدخل السلة)، ثم تُحذف ملفات السلة من التخزين
+    const { data: expired, error: exError } = await admin.rpc('expire_chat_media');
+    if (exError) throw exError;
+    let chatFiles = 0;
+    for (let round = 0; round < 10; round++) {
+      const { data: trash, error: tError } = await admin.rpc('media_trash_take', { p_limit: 500 });
+      if (tError) throw tError;
+      const rows = (trash ?? []) as { path: string; is_image: boolean }[];
+      if (!rows.length) break;
+      const files = rows.flatMap((r) => (r.is_image ? [r.path, thumbPath(r.path)] : [r.path]));
+      const { error: rmError } = await admin.storage.from('chat').remove(files);
       if (rmError) throw rmError;
-      await admin.rpc('forget_card_keys', { p_ids: rows.map((r) => r.id) });
-      await audit(caller?.id ?? null, 'verification.purge', `حذف ${rows.length} صورة هوية بعد انتهاء مدة الحفظ`);
+      const { error: dError } = await admin.rpc('media_trash_done', { p_paths: rows.map((r) => r.path) });
+      if (dError) throw dError;
+      chatFiles += rows.length;
     }
-    return json({ deleted: rows.length });
+    if (Number(expired) > 0) await audit(null, 'chat.media_expire', `حذف ${expired} صورة ورسالة صوتية من الدردشة بعد انتهاء مدة الحفظ`);
+    const { data: usage, error: uError } = await admin.rpc('storage_alert_check');
+    if (uError) throw uError;
+    return json({ idCards, chatExpired: Number(expired) || 0, chatFiles, usage });
   }
 
   if (action === 'reset_pin') {

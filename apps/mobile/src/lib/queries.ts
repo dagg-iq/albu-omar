@@ -49,7 +49,8 @@ export const useMyDues = () => useLoad(() => api().myDues(), [], { topics: ['eve
 export const useEvents = () => useLoad(() => api().listEvents(), [], { topics: ['events'] });
 export const useProgress = () => useLoad(() => api().eventProgress(), [], { topics: ['events', 'payments', 'settings'] });
 export const usePosts = () => useLoad(() => api().listPosts(), [], { topics: ['posts'] });
-export const useConversations = () => useLoad(() => api().listConversations(), [], { topics: ['chat'] });
+// التفاعلات لا تغيّر القائمة (آخر رسالة وغير المقروء)، فلا نعيد تحميلها لكل تفاعل
+export const useConversations = () => useLoad(() => api().listConversations(), [], { topics: ['chat'], ignore: (_t, d) => d?.op === 'reaction' });
 export const useNotifications = () => useLoad(() => api().listNotifications(), [], { topics: ['notifications'] });
 export const useDirectory = () => useLoad(() => api().directory(), [], { topics: ['profiles'] });
 export const useSettings = () => useLoad(() => api().settings(), [], { topics: ['settings'] });

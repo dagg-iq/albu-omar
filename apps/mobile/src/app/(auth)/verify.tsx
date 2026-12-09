@@ -30,8 +30,8 @@ export default function Verify() {
     (async () => {
       try {
         const read = await api().readIdCard(reg.cardImage!, { demoName: reg.typedName });
-        const faceImage = read.isIdCard && reg.cardPixels ? await faceImageFrom(reg.cardPixels, read.faceBox) : null;
-        if (alive) setReg({ read, faceImage });
+        const face = read.isIdCard && reg.cardPixels ? await faceImageFrom(reg.cardPixels, read.faceBox) : null;
+        if (alive) setReg({ read, faceImage: face?.faceImage ?? null, faceSmall: face?.faceSmall ?? null });
       } catch (e) {
         if (alive) setErr(errorText(e));
       } finally {
@@ -87,7 +87,7 @@ export default function Verify() {
           <T dim size={13}>صوّر الوجه الذي فيه صورتك واسمك، بإضاءة جيدة ومن دون انعكاس.</T>
         </Card>
         <View style={{ flex: 1 }} />
-        <Button title="أعد التصوير" icon="camera" onPress={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null }); router.replace('/scan-id'); }} />
+        <Button title="أعد التصوير" icon="camera" onPress={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null, faceSmall: null }); router.replace('/scan-id'); }} />
       </Screen>
     );
   }
@@ -142,7 +142,7 @@ export default function Verify() {
         <>
           {fixName || v.reasons.includes('typed_incomplete') ? <Button title="عدّل الاسم المكتوب" icon="edit" onPress={() => router.dismissTo('/name')} /> : null}
           <Button title="أعد تصوير الهوية" icon="camera" variant={fixName ? 'secondary' : 'primary'}
-            onPress={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null }); router.dismissTo('/scan-id'); }} />
+            onPress={() => { setReg({ cardImage: null, cardPixels: null, read: null, faceImage: null, faceSmall: null }); router.dismissTo('/scan-id'); }} />
           {v.reasons.includes('not_in_roster') ? (
             <Button title="أرسل الطلب للمسؤول رغم ذلك" variant="ghost" onPress={() => router.push('/credentials')} />
           ) : null}

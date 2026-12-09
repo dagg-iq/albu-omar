@@ -1,10 +1,12 @@
-import type { ChangeTopic } from '@albuomar/shared';
+import type { ChangeDetail, ChangeTopic } from '@albuomar/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './backend';
 
 export interface LoadOptions {
   /** يُعاد التحميل بصمت عند تغيّر هذه المواضيع (Realtime) */
   topics?: ChangeTopic[];
+  /** تجاهل بعض التغييرات (مثلاً: تفاعل على رسالة لا يغيّر قائمة المحادثات) */
+  ignore?: (topic: ChangeTopic, detail?: ChangeDetail) => boolean;
 }
 
 /** تحميل بيانات مع سحب للتحديث، وإعادة تحميل صامتة عند وصول تغيير من الخادم */
@@ -53,12 +55,14 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], opts: Loa
   }, deps);
 
   const topics = opts.topics?.join(',') ?? '';
+  const ignoreRef = useRef(opts.ignore);
+  ignoreRef.current = opts.ignore;
   useEffect(() => {
     if (!topics) return;
     const wanted = new Set(topics.split(','));
     let t: ReturnType<typeof setTimeout> | null = null;
-    const off = api().subscribe((topic) => {
-      if (!wanted.has(topic)) return;
+    const off = api().subscribe((topic, detail) => {
+      if (!wanted.has(topic) || ignoreRef.current?.(topic, detail)) return;
       if (t) clearTimeout(t);
       t = setTimeout(() => alive.current && run('silent'), 60);
     });

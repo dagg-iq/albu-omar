@@ -191,3 +191,38 @@ describe('الدردشة', () => {
     expect(await b.openDirect('p_dev')).toBe(a);
   });
 });
+
+describe('الوسائط والمساحة (الخطة المجانية)', () => {
+  it('الرسائل الأحدث فقط، أو رسائل محددة، مع تفاصيل التغيير', async () => {
+    const b = await as('07700000005');
+    const seen: { op?: string; messageId?: string }[] = [];
+    b.subscribe((t, d) => { if (t === 'chat' && d) seen.push(d); });
+    const all = await b.listMessages('c_tribe');
+    const last = all.at(-1)?.createdAt ?? '2000-01-01T00:00:00Z';
+    const m = await b.sendMessage('c_tribe', { body: 'جديدة' });
+    expect(seen.at(-1)).toMatchObject({ op: 'insert', messageId: m.id });
+    const fresh2 = await b.listMessages('c_tribe', undefined, { after: last });
+    expect(fresh2.map((x) => x.id)).toContain(m.id);
+    expect(fresh2.length).toBeLessThan(all.length + 1);
+    await b.react(m.id, '👍');
+    expect(seen.at(-1)).toMatchObject({ op: 'reaction', messageId: m.id });
+    const one = await b.listMessages('c_tribe', undefined, { ids: [m.id] });
+    expect(one).toHaveLength(1);
+    expect(one[0]!.reactions['👍']).toHaveLength(1);
+  });
+  it('صورة بمعاينة، وإيقاف الصور يمنع الجديدة فقط', async () => {
+    const admin = await as('07700000001');
+    const img = await admin.sendMessage('c_tribe', { body: '', kind: 'image', mediaUrl: 'data:image/jpeg;base64,AAAA', thumbUrl: 'data:image/jpeg;base64,BB' });
+    expect(img.thumbUrl).toBe('data:image/jpeg;base64,BB');
+    expect(img.mediaKey).toBeTruthy();
+    await admin.updateSettings({ chatImages: false });
+    await expect(admin.sendMessage('c_tribe', { body: '', kind: 'image', mediaUrl: 'data:image/jpeg;base64,AAAA' })).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(admin.sendMessage('c_tribe', { body: 'النص مسموح' })).resolves.toBeTruthy();
+  });
+  it('المساحة للشيخ والمدير فقط', async () => {
+    const u = await (await as('07700000001')).storageUsage();
+    expect(u.filesLimit).toBe(1024 ** 3);
+    expect(u.percent).toBeGreaterThanOrEqual(0);
+    await expect((await as('07700000005')).storageUsage()).rejects.toBeInstanceOf(BackendError);
+  });
+});

@@ -1,8 +1,12 @@
 /* البو عمر — عامل الخدمة لنسخة الويب (الآيفون والمتصفح):
  * ١) الإشعارات الفورية (Web Push): عرضها، والضغط عليها يفتح الصفحة المكتوبة فيها.
  * ٢) فتح التطبيق بلا إنترنت: ملفات البناء (أسماؤها ثابتة لكل نسخة) تُحفظ، والصفحة تُجلب من الشبكة أولاً.
+ * ٣) صور الدردشة والصور الشخصية من التخزين تُحفظ بمسارها (بلا رمز الرابط المؤقت): تُنزَّل مرة واحدة فقط —
+ *    توفيراً لحصة التنزيل الشهرية في خطة Supabase المجانية.
  */
 const CACHE = 'albuomar-v1';
+const MEDIA_CACHE = 'albuomar-media';
+const MEDIA_MAX = 600;
 const SCOPE = self.registration.scope; // مثل https://site/app/
 const INDEX = SCOPE + 'index.html';
 
@@ -12,7 +16,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('albuomar-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('albuomar-') && k !== CACHE && k !== MEDIA_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -21,6 +25,10 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.pathname.includes('/storage/v1/object/') && !req.headers.has('range')) {
+    e.respondWith(media(req, url));
+    return;
+  }
   if (url.origin !== self.location.origin || !req.url.startsWith(SCOPE)) return;
   if (req.mode === 'navigate') {
     e.respondWith(
@@ -42,6 +50,21 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
+
+/** ملف من التخزين: من الذاكرة إن وُجد بنفس المسار، وإلا من الشبكة ثم يُحفظ (أقدم الملفات تُحذف بعد ٦٠٠) */
+async function media(req, url) {
+  const key = url.origin + url.pathname.replace('/object/sign/', '/object/');
+  const cache = await caches.open(MEDIA_CACHE);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  // طلب CORS صريح (التخزين يسمح به) بدل استجابة «opaque» التي يحسبها المتصفح بحجم مضخَّم في حصة الذاكرة
+  const res = await fetch(req.url, { mode: 'cors', credentials: 'omit' }).catch(() => fetch(req));
+  if (res.ok) {
+    await cache.put(key, res.clone()).catch(() => {});
+    cache.keys().then((keys) => Promise.all(keys.slice(0, Math.max(0, keys.length - MEDIA_MAX)).map((k) => cache.delete(k)))).catch(() => {});
+  }
+  return res;
+}
 
 /** "/chat/abc" ← رابط كامل داخل نطاق التطبيق */
 function target(path) {

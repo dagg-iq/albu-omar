@@ -1,5 +1,5 @@
 import {
-  analyzeFrame, crop, enhance, expandQuad, faceFromCard, guideRect, resize, ROSTER, verifyRegistration, warpQuad,
+  analyzeFrame, crop, enhance, expandQuad, faceFromCard, guideRect, MEDIA, resize, ROSTER, verifyRegistration, warpQuad,
   type IdReadResult, type Img, type Quad, type Rect, type VerifyResult,
 } from '@albuomar/shared';
 import { useSyncExternalStore } from 'react';
@@ -16,12 +16,14 @@ export interface RegState {
   /** مصفوفة الهوية المحسّنة (لقص الوجه بعد معرفة مربعه) */
   cardPixels: Img | null;
   faceImage: string | null;
+  /** نسخة صغيرة من الوجه للقوائم والدردشة */
+  faceSmall: string | null;
   read: IdReadResult | null;
   /** هل وُجدت حواف البطاقة آلياً؟ */
   detected: boolean;
 }
 
-const EMPTY: RegState = { typedName: '', cardImage: null, cardPixels: null, faceImage: null, read: null, detected: false };
+const EMPTY: RegState = { typedName: '', cardImage: null, cardPixels: null, faceImage: null, faceSmall: null, read: null, detected: false };
 let state: RegState = EMPTY;
 const listeners = new Set<() => void>();
 
@@ -46,15 +48,20 @@ export function useReg(): RegState {
 
 /** حجم صورة التحليل (أصغر = أسرع؛ ٣٢٠ تكفي لإيجاد الحواف وقياس الحدة) */
 export const ANALYSIS_W = 320;
-/** أقصى عرض لصورة الهوية المحفوظة */
-const CARD_W = 1100;
+/**
+ * أقصى عرض لصورة الهوية المحفوظة (١٥٠٠): واضحة للمسؤول، ومنها تُقص صورة الوجه بتفاصيل حقيقية
+ * (الوجه ~ربع عرض البطاقة ≈ ٤٠٠ بكسل حقيقي بدل ~٢٧٥ سابقاً).
+ */
+const CARD_W = MEDIA.idCard.width;
+/** دقة فك الصورة الملتقطة: تكفي لبطاقة ١٥٠٠ بكسل حتى لو شغلت ٧٠٪ من الإطار */
+const DECODE_W = 2200;
 
 /**
  * من صورة كاملة (كاميرا أو معرض) إلى صورة هوية مقصوصة ومحسّنة.
  * guideFrac: الإطار الموجّه بنِسَب الصورة (من الكاميرا)؛ بدونه يُفترض في الوسط.
  */
 export async function processCapture(uri: string, guideFrac?: Rect | null): Promise<{ cardImage: string; cardPixels: Img; detected: boolean }> {
-  const full = await decodeImage(uri, 1600);
+  const full = await decodeImage(uri, DECODE_W);
   const s = ANALYSIS_W / full.width;
   const small = resize(full, ANALYSIS_W, Math.max(1, Math.round(full.height * s)));
   const guide = guideFrac
@@ -84,12 +91,14 @@ export async function processCapture(uri: string, guideFrac?: Rect | null): Prom
     if (card.width > CARD_W) card = resize(card, CARD_W, Math.round((card.height * CARD_W) / card.width));
   }
   card = enhance(card);
-  return { cardImage: await encodeJpeg(card, 0.88), cardPixels: card, detected };
+  return { cardImage: await encodeJpeg(card, MEDIA.idCard.quality), cardPixels: card, detected };
 }
 
-/** صورة الوجه من الهوية (مربع ٥١٢) لتكون الصورة الشخصية */
-export async function faceImageFrom(card: Img, faceBox: Rect | null | undefined): Promise<string> {
-  return encodeJpeg(faceFromCard(card, faceBox ?? null, 512), 0.9);
+/** صورة الوجه من الهوية لتكون الصورة الشخصية: كبيرة واضحة (٦٤٠) + صغيرة للقوائم (١٦٠) */
+export async function faceImageFrom(card: Img, faceBox: Rect | null | undefined): Promise<{ faceImage: string; faceSmall: string }> {
+  const face = faceFromCard(card, faceBox ?? null, MEDIA.face.size);
+  const small = resize(face, MEDIA.faceSmall.size, MEDIA.faceSmall.size);
+  return { faceImage: await encodeJpeg(face, MEDIA.face.quality), faceSmall: await encodeJpeg(small, MEDIA.faceSmall.quality) };
 }
 
 /** معاينة محلية للقرار (القرار النهائي على الخادم) */

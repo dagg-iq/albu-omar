@@ -9,11 +9,12 @@ import {
   DEFAULT_SETTINGS, effectivePayments, eventOrder, isStaff, normalizePhone, pinProblem,
   type AppEvent, type AppNotification, type AppSettings, type AuditEntry, type ChatMessage, type Conversation,
   type ConversationSummary, type EventDue, type EventProgress, type Expense, type IdVerification, type Member, type MyDueLine,
-  type NotificationKind, type PaymentClaim, type PaymentRow, type Post, type Profile, type Role,
+  type NotificationKind, type PaymentClaim, type PaymentRow, type Post, type Profile, type Role, type StorageUsage,
 } from './model';
+import { FREE_LIMITS } from './media';
 import {
-  BackendError, type Backend, type ChangeTopic, type EventDraft, type MemberInput, type PostInput, type PublishParticipant,
-  type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type IdReadResult, type Session,
+  BackendError, type Backend, type ChangeDetail, type ChangeListener, type ChangeTopic, type EventDraft, type MemberInput, type PostInput, type PublishParticipant,
+  type RecordPaymentInput, type RegistrationInput, type RegistrationResult, type IdReadResult, type SendMessageInput, type Session,
 } from './backend';
 
 /**
@@ -298,12 +299,14 @@ export class MockBackend implements Backend {
   private st: MockState;
   private now: () => number;
   private latency: number;
-  private listeners = new Set<(t: ChangeTopic) => void>();
+  private listeners = new Set<ChangeListener>();
   private onChange?: (s: MockState) => void;
 
   constructor(opts: MockOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.st = opts.state ? clone(opts.state) : buildMockState(this.now());
+    // حالة محفوظة من نسخة أقدم: إعدادات جديدة بقيمها الافتراضية
+    this.st.settings = { ...DEFAULT_SETTINGS, ...this.st.settings };
     this.latency = opts.latencyMs ?? 0;
     this.onChange = opts.onChange;
   }
@@ -327,6 +330,10 @@ export class MockBackend implements Backend {
   private emit(...topics: ChangeTopic[]) {
     this.onChange?.(this.st);
     for (const t of topics) for (const l of this.listeners) l(t);
+  }
+  private emitChat(detail: ChangeDetail) {
+    this.onChange?.(this.st);
+    for (const l of this.listeners) l('chat', detail);
   }
   private me(): Profile {
     const p = this.st.profiles.find((x) => x.id === this.st.sessionId);
@@ -827,27 +834,34 @@ export class MockBackend implements Backend {
         return pin(a.kind) - pin(b.kind) || (b.last?.createdAt ?? b.createdAt).localeCompare(a.last?.createdAt ?? a.createdAt);
       });
   }
-  async listMessages(conversationId: string, before?: string) {
+  async listMessages(conversationId: string, before?: string, more?: { after?: string; ids?: string[] }) {
     await this.wait();
     const p = this.approved();
     this.convOf(p, conversationId);
-    const all = this.st.messages.filter((m) => m.conversationId === conversationId && (!before || m.createdAt < before));
-    return all.slice(-60).map((m) => (m.deletedAt ? { ...clone(m), body: '', mediaUrl: null } : clone(m)));
+    const view = (m: ChatMessage): ChatMessage => (m.deletedAt ? { ...clone(m), body: '', mediaUrl: null, thumbUrl: null, mediaKey: null, thumbKey: null } : clone(m));
+    const mine = this.st.messages.filter((m) => m.conversationId === conversationId);
+    if (more?.ids) return mine.filter((m) => more.ids!.includes(m.id)).map(view);
+    if (more?.after) return mine.filter((m) => m.createdAt > more.after!).slice(0, 200).map(view);
+    const all = mine.filter((m) => !before || m.createdAt < before);
+    return all.slice(-60).map(view);
   }
-  async sendMessage(conversationId: string, input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null; durationMs?: number | null; replyToId?: string | null }) {
+  async sendMessage(conversationId: string, input: SendMessageInput) {
     const p = this.approved();
     const c = this.convOf(p, conversationId);
     if (c.readOnly && !isStaff(p.role)) throw new BackendError('forbidden', 'هذه القناة للإعلانات فقط');
     const kind = input.kind ?? 'text';
     if (kind === 'text' && !input.body.trim()) throw new BackendError('invalid', 'الرسالة فارغة');
     if (input.body.length > 4000) throw new BackendError('invalid', 'الرسالة طويلة جداً');
+    if (kind === 'image' && !this.st.settings.chatImages) throw new BackendError('forbidden', 'إرسال الصور متوقف مؤقتاً');
+    const id = this.id('m');
     const m: ChatMessage = {
-      id: this.id('m'), conversationId, senderId: p.id, kind, body: input.body.trim(), mediaUrl: input.mediaUrl ?? null, durationMs: input.durationMs ?? null,
+      id, conversationId, senderId: p.id, kind, body: input.body.trim(), mediaUrl: input.mediaUrl ?? null, durationMs: input.durationMs ?? null,
+      thumbUrl: input.thumbUrl ?? null, mediaKey: input.mediaUrl ? `${conversationId}/${id}` : null, thumbKey: input.thumbUrl ? `${conversationId}/${id}.t` : null,
       replyToId: input.replyToId ?? null, createdAt: this.ts(), editedAt: null, deletedAt: null, reactions: {},
     };
     this.st.messages.push(m);
     this.st.reads[`${p.id}|${conversationId}`] = m.createdAt;
-    this.emit('chat');
+    this.emitChat({ conversationId, messageId: m.id, op: 'insert' });
     return clone(m);
   }
   async deleteMessage(id: string) {
@@ -856,7 +870,7 @@ export class MockBackend implements Backend {
     if (!m) throw new BackendError('not_found', 'الرسالة غير موجودة');
     if (m.senderId !== p.id && !isStaff(p.role)) throw new BackendError('forbidden', 'لا يمكنك حذف رسالة غيرك');
     m.deletedAt = this.ts();
-    this.emit('chat');
+    this.emitChat({ conversationId: m.conversationId, messageId: m.id, op: 'update' });
   }
   async react(messageId: string, emoji: string) {
     const p = this.approved();
@@ -869,12 +883,12 @@ export class MockBackend implements Backend {
       if (!m.reactions[k]!.length) delete m.reactions[k];
     }
     if (!had) (m.reactions[emoji] ??= []).push(p.id);
-    this.emit('chat');
+    this.emitChat({ conversationId: m.conversationId, messageId: m.id, op: 'reaction' });
   }
   async markRead(conversationId: string) {
     const p = this.approved();
     this.st.reads[`${p.id}|${conversationId}`] = this.ts();
-    this.emit('chat');
+    this.emitChat({ conversationId, op: 'read' });
   }
   async openDirect(profileId: string) {
     const p = this.approved();
@@ -1000,7 +1014,26 @@ export class MockBackend implements Backend {
     return this.st.audit.map(clone);
   }
 
-  subscribe(listener: (topic: ChangeTopic) => void) {
+  async storageUsage(): Promise<StorageUsage> {
+    await this.wait();
+    const p = this.staff();
+    if (p.role !== 'owner' && p.role !== 'admin') throw new BackendError('forbidden', 'للشيخ والمدير فقط');
+    // تقدير من حجم الصور المحفوظة في الذاكرة (data URL ≈ ٤/٣ من حجم الملف) + حجم ثابت للقاعدة
+    const size = (u: string | null | undefined) => (u?.startsWith('data:') ? Math.round((u.length * 3) / 4) : 0);
+    const chat = this.st.messages.filter((m) => m.mediaUrl);
+    const avatars = this.st.profiles.filter((x) => x.avatarUrl);
+    const buckets = [
+      { bucket: 'id-cards', bytes: this.st.verifications.reduce((n, v) => n + size(v.cardImageUrl), 0), count: this.st.verifications.filter((v) => v.cardImageUrl).length },
+      { bucket: 'avatars', bytes: avatars.reduce((n, x) => n + size(x.avatarUrl), 0), count: avatars.length },
+      { bucket: 'chat', bytes: chat.reduce((n, m) => n + size(m.mediaUrl) + size(m.thumbUrl), 0), count: chat.length },
+    ];
+    const dbBytes = 24 * 1024 ** 2;
+    const filesBytes = buckets.reduce((n, b) => n + b.bytes, 0);
+    const percent = Math.round(Math.max(dbBytes / FREE_LIMITS.dbBytes, filesBytes / FREE_LIMITS.filesBytes) * 1000) / 10;
+    return { dbBytes, dbLimit: FREE_LIMITS.dbBytes, filesBytes, filesLimit: FREE_LIMITS.filesBytes, buckets, percent };
+  }
+
+  subscribe(listener: ChangeListener) {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   }

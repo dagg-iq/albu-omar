@@ -1,6 +1,7 @@
 import { arDigits, countOf, type AuditEntry } from '@albuomar/shared';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/icons';
+import { StorageCard } from '../components/storage';
 import { profileNamer, useProfiles, type Namer } from '../components/payment';
 import { Empty, ErrorBox, Loading, Money, PageHead, Pill, Progress, Stat } from '../components/ui';
 import { useAuth } from '../lib/auth';
@@ -10,7 +11,7 @@ import { useQuery } from '../lib/hooks';
 import { useLedger } from '../lib/ledger';
 
 export default function Overview() {
-  const { session } = useAuth();
+  const { session, isAdmin } = useAuth();
   const ledger = useLedger();
   const profiles = useProfiles();
   const extra = useQuery(async () => {
@@ -132,6 +133,7 @@ export default function Overview() {
             </div>
             <AuditList entries={x.audit} name={name} />
           </section>
+          {isAdmin ? <StorageCard /> : null}
         </div>
       </div>
     </>

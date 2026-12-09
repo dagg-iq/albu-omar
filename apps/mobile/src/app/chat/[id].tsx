@@ -1,12 +1,12 @@
-import { arDigits, isStaff, ROLE_TEXT, type ChatMessage } from '@albuomar/shared';
+import { arDigits, isStaff, MEDIA, ROLE_TEXT, type ChatMessage, type SendMessageInput } from '@albuomar/shared';
 import * as Clipboard from 'expo-clipboard';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChatImage, ImageViewer } from '@/components/chat-media';
 import { Icon } from '@/components/icon';
 import { KeyboardView, PressScale, tap } from '@/components/motion';
 import { Sheet, SheetItem } from '@/components/sheet';
@@ -14,11 +14,11 @@ import { VoiceBubble, VoiceRecorder } from '@/components/voice';
 import { Avatar, Header, IconButton, Loading, Row, T } from '@/components/ui';
 import { api } from '@/lib/backend';
 import { Alert } from '@/lib/dialog';
-import { useConversations, useDirectory } from '@/lib/queries';
+import { useChatMessages } from '@/lib/chat';
+import { useConversations, useDirectory, useSettings } from '@/lib/queries';
 import { useMe } from '@/lib/session';
 import { fonts, useTheme } from '@/lib/theme';
 import { toast } from '@/lib/toast';
-import { useLoad } from '@/lib/use-load';
 import { clock, dayMonth, errorText } from '@/lib/util';
 
 const REACTIONS = ['👍', '❤️', '🤲', '😂', '😢'];
@@ -30,7 +30,9 @@ export default function Conversation() {
   const me = useMe();
   const convs = useConversations();
   const dir = useDirectory();
-  const msgs = useLoad(() => api().listMessages(id), [id], { topics: ['chat'] });
+  const msgs = useChatMessages(id);
+  const settings = useSettings();
+  const [viewing, setViewing] = useState<ChatMessage | null>(null);
   const cv = convs.data?.find((x) => x.id === id);
   const [text, setText] = useState('');
   const [reply, setReply] = useState<ChatMessage | null>(null);
@@ -46,10 +48,10 @@ export default function Conversation() {
 
   const readOnly = !!cv?.readOnly && !isStaff(me.profile.role);
 
-  const send = async (input: { body: string; kind?: ChatMessage['kind']; mediaUrl?: string | null; durationMs?: number | null }) => {
+  const send = async (input: Omit<SendMessageInput, 'replyToId'>) => {
     setSending(true);
     try {
-      await api().sendMessage(id, { ...input, replyToId: reply?.id ?? null });
+      msgs.add(await api().sendMessage(id, { ...input, replyToId: reply?.id ?? null }));
       setText('');
       setReply(null);
       tap('light');
@@ -61,13 +63,24 @@ export default function Conversation() {
   };
 
   const pickImage = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (r.canceled || !r.assets[0]) return;
-    // تصغير قبل الإرسال (أسرع وأوفر)، وdata URL يرفعه الخادم إلى تخزين المحادثة الخاص
-    const small = await ImageManipulator.manipulateAsync(r.assets[0].uri, [{ resize: { width: 1280 } }], { compress: 0.75, format: ImageManipulator.SaveFormat.JPEG, base64: true });
-    if (!small.base64) return toast({ title: 'تعذّر تجهيز الصورة', tone: 'error' });
-    send({ body: '', kind: 'image', mediaUrl: `data:image/jpeg;base64,${small.base64}` });
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    // نسختان: كاملة واضحة التفاصيل (تُنزَّل لمن يفتحها) ومعاينة صغيرة حادة للفقاعة — بلا تكبير لصورة أصغر
+    const jpeg = async (width: number, quality: number) => {
+      const out = await ImageManipulator.manipulateAsync(a.uri, a.width > width ? [{ resize: { width } }] : [],
+        { compress: quality, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+      return out.base64 ? `data:image/jpeg;base64,${out.base64}` : null;
+    };
+    try {
+      const [full, thumb] = await Promise.all([jpeg(MEDIA.chatImage.width, MEDIA.chatImage.quality), jpeg(MEDIA.chatPreview.width, MEDIA.chatPreview.quality)]);
+      if (!full) return toast({ title: 'تعذّر تجهيز الصورة', tone: 'error' });
+      send({ body: '', kind: 'image', mediaUrl: full, thumbUrl: thumb });
+    } catch {
+      toast({ title: 'تعذّر تجهيز الصورة', tone: 'error' });
+    }
   };
+  const imagesOff = settings.data?.chatImages === false;
 
   const title = cv?.title ?? 'المحادثة';
   return (
@@ -90,7 +103,8 @@ export default function Conversation() {
                 {newDay ? <T dim center size={12} style={{ marginVertical: 8 }}>{dayMonth(item.createdAt)}</T> : null}
                 <Bubble m={item} mine={item.senderId === me.profile.id} showName={!sameSender && cv?.kind !== 'direct'}
                   sender={people.get(item.senderId)} replyTo={item.replyToId ? msgs.data?.find((x) => x.id === item.replyToId) : undefined}
-                  myId={me.profile.id} onLong={() => !item.deletedAt && setMenu(item)} onReact={(e) => api().react(item.id, e).catch(() => {})} />
+                  myId={me.profile.id} onLong={() => !item.deletedAt && setMenu(item)} onReact={(e) => api().react(item.id, e).catch(() => {})}
+                  onOpenImage={() => setViewing(item)} />
               </View>
             );
           }}
@@ -119,7 +133,7 @@ export default function Conversation() {
             />
           ) : (
           <Row gap={8} style={{ alignItems: 'flex-end' }}>
-            <IconButton name="image" label="إرسال صورة" onPress={pickImage} size={44} />
+            {imagesOff ? null : <IconButton name="image" label="إرسال صورة" onPress={pickImage} size={44} />}
             <TextInput
               ref={inputRef}
               value={text}
@@ -166,13 +180,14 @@ export default function Conversation() {
           }} />
         ) : null}
       </Sheet>
+      <ImageViewer m={viewing} onClose={() => setViewing(null)} />
     </KeyboardView>
   );
 }
 
-function Bubble({ m, mine, showName, sender, replyTo, myId, onLong, onReact }: {
+function Bubble({ m, mine, showName, sender, replyTo, myId, onLong, onReact, onOpenImage }: {
   m: ChatMessage; mine: boolean; showName: boolean; sender?: { displayName: string; avatarUrl: string | null; role: string }; replyTo?: ChatMessage;
-  myId: string; onLong: () => void; onReact: (e: string) => void;
+  myId: string; onLong: () => void; onReact: (e: string) => void; onOpenImage: () => void;
 }) {
   const { c } = useTheme();
   const reactions = Object.entries(m.reactions);
@@ -197,10 +212,12 @@ function Bubble({ m, mine, showName, sender, replyTo, myId, onLong, onReact }: {
             </View>
           ) : null}
           {deleted ? <T size={14} color={mine ? c.bubbleMineInk : c.ink3} style={{ fontStyle: 'italic' }}>حُذفت هذه الرسالة</T>
-            : m.kind === 'image' && m.mediaUrl ? (
-              <Image source={{ uri: m.mediaUrl }} style={{ width: 220, height: 220, borderRadius: 14 }} contentFit="cover" />
+            : m.kind === 'image' ? (
+              <ChatImage m={m} mine={mine} onOpen={onOpenImage} />
             ) : m.kind === 'voice' && m.mediaUrl ? (
-              <VoiceBubble url={m.mediaUrl} durationMs={m.durationMs} mine={mine} />
+              <VoiceBubble url={m.mediaUrl} cacheKey={m.mediaKey} durationMs={m.durationMs} mine={mine} />
+            ) : m.kind === 'voice' ? (
+              <T size={13} color={mine ? c.bubbleMineInk : c.ink3}>🎤 انتهت مدة حفظ هذه الرسالة الصوتية</T>
             ) : <T size={15} color={mine ? c.bubbleMineInk : c.ink} selectable>{m.body}</T>}
           <T size={10} color={mine ? 'rgba(255,255,255,0.7)' : c.ink3} style={{ alignSelf: 'flex-start', paddingHorizontal: m.kind === 'image' ? 8 : 0 }}>{clock(m.createdAt)}</T>
         </Pressable>

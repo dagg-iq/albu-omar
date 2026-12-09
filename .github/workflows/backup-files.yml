@@ -1,0 +1,40 @@
+# نسخة احتياطية شهرية لصور الهويات والصور الشخصية (تبقى للأبد بقرار محمد — ونسخة القاعدة لا تحوي الملفات نفسها).
+# التخزين ← مجلد ← tar.gz ← تشفير AES-256 بنفس الجملة السرية BACKUP_PASSPHRASE ← تُحفظ ٦٢ يوماً في Actions (نسختان).
+# صور الدردشة لا تُنسخ (كبيرة وغير ضرورية).
+# الاسترجاع: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in files.tar.gz.enc | tar xz
+# الأسرار: SUPABASE_SERVICE_ROLE_KEY، BACKUP_PASSPHRASE — والمتغير SUPABASE_URL
+name: Files backup
+on:
+  schedule:
+    - cron: '17 2 1 * *'
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download, archive and encrypt
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::warning::أضف SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY و BACKUP_PASSPHRASE لتفعيل نسخ الصور."; exit 0
+          fi
+          node scripts/backup-storage.mjs files id-cards avatars | tee -a "$GITHUB_STEP_SUMMARY"
+          tar czf - files | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -out files.tar.gz.enc
+          rm -rf files
+          ls -lh files.tar.gz.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files-backup-${{ github.run_number }}
+          path: files.tar.gz.enc
+          retention-days: 62
+          if-no-files-found: ignore

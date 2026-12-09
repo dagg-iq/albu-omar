@@ -411,6 +411,72 @@ do $$ begin
 end $$;
 reset role;
 
+-- ---------------------------------------------------------------- ٨ب. الوسائط والمساحة (الخطة المجانية)
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+do $$
+declare t uuid := (select id from public.conversations where slug = 'tribe'); m jsonb;
+begin
+  m := public.send_message(t, '', 'image', 'chat:' || t || '/a1/pic.jpg');
+  perform pg_temp.put('img', m ->> 'id');
+  assert (select count(*) from public.list_messages(t, null, now() - interval '1 hour')) >= 1, 'الأحدث من لحظة';
+  assert (select count(*) from public.list_messages(t, null, now() + interval '1 hour')) = 0, 'لا جديد بعد لحظة مستقبلية';
+  assert (select count(*) from public.list_messages(t, null, null, array[(m ->> 'id')::uuid])) = 1, 'رسالة محددة';
+  assert (select x ->> 'id' from public.list_messages(t, null, null, array[(m ->> 'id')::uuid]) x) = m ->> 'id';
+  perform public.delete_message((m ->> 'id')::uuid);
+  assert (select x ->> 'media_url' from public.list_messages(t, null, null, array[(m ->> 'id')::uuid]) x) is null, 'المحذوفة بلا ملف';
+  assert (public.storage_usage() ->> 'percent')::numeric >= 0, 'المدير يرى المساحة';
+  assert (public.storage_usage() ->> 'dbLimit')::bigint = 500 * 1024 * 1024, 'حد القاعدة';
+  perform public.update_settings('{"chatImages":false}');
+  assert not (select chat_images from public.app_settings), 'إيقاف الصور';
+end $$;
+select pg_temp.expect($$select public.update_settings('{"chatMediaMonths":200}')$$, 'AO422', 'مدة حفظ الوسائط خارج الحد');
+select pg_temp.expect($$select public.expire_chat_media()$$, '42501', 'التطبيق يحذف الوسائط');
+select pg_temp.expect($$select public.media_trash_take(10)$$, '42501', 'التطبيق يقرأ السلة');
+select pg_temp.expect($$select public.storage_alert_check()$$, '42501', 'التطبيق يطلق تنبيه المساحة');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');
+select pg_temp.expect($$select public.storage_usage()$$, 'AO403', 'الفرد والمساحة');
+select pg_temp.expect($$select public.send_message((select id from public.conversations where slug = 'tribe'), '', 'image', 'chat:x/a5/p.jpg')$$, 'AO403', 'صورة والصور متوقفة');
+do $$ begin
+  perform public.send_message((select id from public.conversations where slug = 'tribe'), 'النص يبقى مسموحاً');
+  perform public.send_message((select id from public.conversations where slug = 'tribe'), '', 'voice', 'chat:x/a5/v.m4a', 4000);
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+do $$ begin perform public.update_settings('{"chatImages":true}'); end $$;
+reset role;
+do $$
+declare t uuid := (select id from public.conversations where slug = 'tribe'); n int; before int;
+begin
+  assert exists (select 1 from private.media_trash where path = t || '/a1/pic.jpg' and is_image), 'ملف الرسالة المحذوفة في السلة';
+  -- انتهاء مدة الحفظ: رسالة صوتية عمرها ١٣ شهراً
+  insert into public.messages (conversation_id, sender_id, kind, body, media_url, created_at)
+  values (t, '00000000-0000-0000-0000-0000000000a5', 'voice', '', 'chat:' || t || '/a5/old.m4a', now() - interval '13 months');
+  assert public.expire_chat_media() = 0, 'لا حذف والمدة صفر';
+  update public.app_settings set chat_media_months = 12;
+  assert public.expire_chat_media() = 1, 'تُفصل الوسائط الأقدم من ١٢ شهراً فقط';
+  assert exists (select 1 from private.media_trash where path = t || '/a5/old.m4a' and not is_image), 'الصوت القديم في السلة';
+  assert (select count(*) from public.messages where media_url = 'chat:' || t || '/a5/old.m4a') = 0;
+  assert (select count(*) from public.media_trash_take(500)) = 2;
+  perform public.media_trash_done(array[t || '/a1/pic.jpg', t || '/a5/old.m4a']);
+  assert (select count(*) from private.media_trash) = 0, 'السلة فارغة بعد الحذف';
+  update public.app_settings set chat_media_months = 0;
+  -- التنبيه: مرة عند ٧٠ ومرة عند ٩٠، ويُصفَّر تحت ٦٠
+  before := (select count(*) from public.notifications where kind = 'account');
+  assert private.storage_alert_apply(50) = 0;
+  assert (select count(*) from public.notifications where kind = 'account') = before, 'لا تنبيه تحت ٧٠';
+  assert private.storage_alert_apply(72) = 70;
+  n := (select count(*) from public.notifications where kind = 'account') - before;
+  assert n = (select count(*) from public.profiles where role in ('owner', 'admin') and status = 'approved') and n > 0, 'تنبيه للشيخ والمدير';
+  perform private.storage_alert_apply(80);
+  assert (select count(*) from public.notifications where kind = 'account') - before = n, 'لا تكرار في نفس المستوى';
+  perform private.storage_alert_apply(93);
+  assert (select count(*) from public.notifications where kind = 'account') - before = 2 * n, 'تنبيه ثانٍ عند ٩٠';
+  assert (select title from public.notifications where kind = 'account' order by created_at desc limit 1) like '%٩٣٪%', 'النسبة بالأرقام العربية';
+  perform private.storage_alert_apply(40);
+  assert (select storage_alert from public.app_settings) = 0, 'يُصفَّر تحت ٦٠';
+  assert (public.storage_alert_check() ->> 'level')::int = 0, 'الفحص اليومي محلياً';
+end $$;
+
 -- ---------------------------------------------------------------- ٩. الأخبار والإعدادات والأدوار والحالة
 set role authenticated;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');

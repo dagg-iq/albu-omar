@@ -1,8 +1,11 @@
 {
-  "url": "",
-  "version": "0",
+  "url": "https://github.com/dagg-iq/albuomar-releases/releases/download/apk-5/albuomar.apk",
+  "version": "5",
   "versionName": "1.0.0",
-  "size_mb": "0",
+  "size_mb": "79",
   "minAndroid": "7.0",
-  "notes": []
+  "notes": [],
+  "apkUrl": "https://github.com/dagg-iq/albuomar-releases/releases/download/apk-5/albuomar.apk",
+  "versionCode": 5,
+  "sizeMB": 79
 }

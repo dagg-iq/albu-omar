@@ -33,7 +33,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: google-services.json (نفس ملف بناء APK حتى تتطابق البصمة)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > apps/mobile/google-services.json; fi
       - run: npm test && npm run typecheck -w @albuomar/mobile
+      - name: Channel
+        working-directory: apps/mobile
+        # قناة production مربوطة بفرع production (مرة واحدة؛ إن وُجدت يُتجاهل الخطأ)
+        run: npx -y eas-cli@latest channel:create production --non-interactive || true
       - name: Publish update
         working-directory: apps/mobile
         run: npx -y eas-cli@latest update --branch production --platform android --message "${{ github.event.inputs.message }}" --non-interactive

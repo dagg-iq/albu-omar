@@ -4,6 +4,8 @@
 > تنشئ الحسابات، وتضع المفاتيح في GitHub، ثم تضغط «Run workflow». الترتيب مهم.
 >
 > **الخطة الكاملة بالترتيب** (القرارات، الدومين، الاختبار الشامل، الإطلاق، المخاطر): [`09-launch-plan.md`](09-launch-plan.md).
+>
+> **للتنفيذ بوكيل ذكاء اصطناعي على اللابتوب:** [`10-laptop-agent-prompt.md`](10-laptop-agent-prompt.md) (الأحدث والأدق عند أي اختلاف).
 
 مكان المفاتيح في GitHub: المستودع ← **Settings ← Secrets and variables ← Actions**
 - تبويب **Secrets**: الأسرار (لا تظهر لأحد بعد حفظها).
@@ -21,8 +23,8 @@
 |---|---|---|
 | Variable | `SUPABASE_PROJECT_REF` | الجزء قبل `.supabase.co` في رابط المشروع |
 | Variable | `SUPABASE_URL` | Settings ← API ← Project URL |
-| Secret | `SUPABASE_ANON_KEY` | Settings ← API ← `anon` `public` |
-| Secret | `SUPABASE_SERVICE_ROLE_KEY` | Settings ← API ← `service_role` (للمدير الأول فقط) |
+| Secret | `SUPABASE_ANON_KEY` | Settings ← API Keys ← تبويب **Legacy API Keys** ← `anon` |
+| Secret | `SUPABASE_SERVICE_ROLE_KEY` | Settings ← API Keys ← **Legacy API Keys** ← `service_role` |
 | Secret | `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens ← Generate |
 | Secret | `SUPABASE_DB_PASSWORD` | كلمة سر قاعدة البيانات (الخطوة ١) |
 | Secret | `SUPABASE_DB_URL` | Connect ← **Session pooler** (ضع كلمة السر مكان `[YOUR-PASSWORD]`) |
@@ -59,8 +61,8 @@ aistudio.google.com ← Get API key ← Create. ضعه Secret باسم `GEMINI_A
    وكل نسخة جديدة (كل دفع إلى `main`) تصل للهواتف المثبتة وحدها: تنزل في الخلفية ويظهر «تحديث جاهز».
 
 ## ٥. التحديثات الصغيرة الفورية (OTA) — اختياري
-حساب expo.dev مجاني ← Access tokens ← Secret `EXPO_TOKEN`. ثم من مجلد التطبيق `npx eas init` يعطي معرّف المشروع،
-وVariable `UPDATES_URL` = `https://u.expo.dev/<المعرّف>`. بعدها أي تعديل في الواجهة يصل للناس بـ **OTA update** خلال دقائق بلا APK.
+حساب expo.dev مجاني ← Create a project بالـ slug `albuomar` بالضبط ← انسخ Project ID. ثم Access tokens ← Secret `EXPO_TOKEN`،
+وVariable `UPDATES_URL` = `https://u.expo.dev/<Project ID>`. اضبطها **قبل** أول APK حقيقي. بعدها أي تعديل في الواجهة يصل للناس بـ **OTA update** خلال دقائق بلا APK.
 (بدون هذه الخطوة: كل تحديث عبر APK جديد، وهو تلقائي أيضاً.)
 
 ## ٦. الآيفون (متى ما أردت)
@@ -73,7 +75,8 @@ aistudio.google.com ← Get API key ← Create. ضعه Secret باسم `GEMINI_A
 
 ## ٧. الحماية والصيانة (تعمل وحدها)
 - **نسخة احتياطية أسبوعية مشفّرة**: Secret `BACKUP_PASSPHRASE` (جملة سرية أخرى تحفظها). تُحفظ ٩٠ يوماً في Actions.
-- **إبقاء Supabase المجاني نشطاً** + **حذف صور الهويات القديمة** (إن ضبطت المدة من إعدادات اللوحة؛ يحتاج Secret `CRON_SECRET`): كل ٣ أيام.
+- **صيانة يومية** (يحتاج Secret `CRON_SECRET`): تبقي Supabase المجاني نشطاً، وتحذف ملفات الدردشة المحذوفة أو المنتهية، وتنبّهك عند ٧٠٪ و٩٠٪ من المساحة.
+- **نسخة شهرية مشفّرة لصور الهويات والوجوه** (نفس `BACKUP_PASSPHRASE`).
 - **CI**: كل دفع يُختبر (المنطق، الأنواع، اللوحة، اختبار دخان للتطبيق واللوحة، الصلاحيات على Postgres، الدوال).
 
 ---

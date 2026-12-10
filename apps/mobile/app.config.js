@@ -16,7 +16,14 @@ module.exports = ({ config }) => {
     config.android = { ...config.android, googleServicesFile: './google-services.json' };
   }
   if (process.env.UPDATES_URL) {
-    config.updates = { ...config.updates, url: process.env.UPDATES_URL };
+    // https://u.expo.dev/<projectId>: eas update يحتاج المعرّف، والتطبيق يطلب قناة production
+    const projectId = process.env.UPDATES_URL.replace(/\/+$/, '').split('/').pop();
+    config.extra = { ...config.extra, eas: { ...(config.extra && config.extra.eas), projectId } };
+    config.updates = {
+      ...config.updates,
+      url: process.env.UPDATES_URL,
+      requestHeaders: { ...(config.updates && config.updates.requestHeaders), 'expo-channel-name': 'production' },
+    };
   } else {
     config.updates = { ...config.updates, enabled: false };
   }
